@@ -3,7 +3,7 @@
 A small native desktop wrapper for the [LuaProtect dashboard](https://dashboard.luaprotect.dev),
 built with Rust, [wry](https://github.com/tauri-apps/wry) and [tao](https://github.com/tauri-apps/tao).
 It uses the system webview (WebView2 / WKWebView / WebKitGTK) and adds a custom frameless topbar
-with browser-style tabs, back/forward/reload buttons and a search pill that opens the dashboard's command palette (Ctrl/Cmd+K).
+with back/forward/reload buttons and a search pill that opens the dashboard's command palette (Ctrl/Cmd+K).
 
 ## Download
 
@@ -12,7 +12,7 @@ Grab the latest build for Windows, Linux or macOS from the
 
 ## Features
 
-- Frameless window with a custom topbar and tabs (stored per origin in localStorage) (native traffic lights on macOS)
+- Frameless window with a custom topbar (native traffic lights on macOS)
 - Login flows (Discord, GitHub, Google, Whop) stay in the app; other links open in your browser
 - Remembers window size and position between launches
 - Keyboard shortcuts
@@ -21,9 +21,6 @@ Grab the latest build for Windows, Linux or macOS from the
 | --- | --- |
 | Ctrl/Cmd + R | Reload |
 | Alt + Left / Right | Back / forward |
-| Ctrl/Cmd + T | New tab |
-| Ctrl/Cmd + W | Close tab |
-| Ctrl + Tab / Ctrl + Shift + Tab | Next / previous tab |
 | F11 | Toggle fullscreen |
 
 ## Build from source
