@@ -2,9 +2,12 @@
   if (window.top !== window || window.__lpTopbar) return;
   window.__lpTopbar = true;
   const MAC = __LP_MAC__;
+  const SPLIT = __LP_SPLIT__; // own webview above the page (Windows/macOS) instead of injected into it
   const H = 40;
   const HOME = __LP_HOME__;
   const send = (m) => window.ipc.postMessage(m);
+  let authState = false, searchEl = null;
+  window.__lpAuth = (a) => { authState = !!a; if (searchEl) searchEl.hidden = !authState; };
 
   const css = `
     :host{all:initial}
@@ -48,6 +51,7 @@
     </div>`;
 
   const paletteKey = () => {
+    if (SPLIT) return send('search');
     const init = { key: 'k', code: 'KeyK', keyCode: 75, which: 75, ctrlKey: !MAC, metaKey: MAC, bubbles: true, cancelable: true };
     (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', init));
   };
@@ -73,13 +77,19 @@
     root.innerHTML = `<style>${css}</style>${html}`;
     document.documentElement.appendChild(host);
 
+    if (SPLIT) {
+      const st = document.createElement('style');
+      st.textContent = 'html,body{margin:0;height:100%;overflow:hidden;background:#0b0b0f}';
+      document.head.appendChild(st);
+    }
+
     // The page lives in a fixed box below the bar so its own fixed headers and sidebars
     // line up under it instead of sliding behind it.
     const s = document.createElement('style');
-    s.textContent = `html{overflow:hidden!important;scrollbar-gutter:auto!important;background:#09090b}
+    if (!SPLIT) s.textContent = `html{overflow:hidden!important;scrollbar-gutter:auto!important;background:#09090b}
       html body:not(#lp-x){overflow-x:hidden!important;overflow-y:auto!important}
       body{position:fixed!important;top:${H}px!important;left:0!important;right:0!important;bottom:0!important;width:auto!important;height:auto!important;min-width:0!important;max-width:none!important;min-height:0!important;max-height:none!important;margin:0!important;overflow:auto!important;transform:translateZ(0)}`;
-    document.head.appendChild(s);
+    if (!SPLIT) document.head.appendChild(s);
 
 
     const bar = root.getElementById('bar');
@@ -91,15 +101,19 @@
     });
     // The search pill only makes sense inside the dashboard, so it waits for a signed-in user.
     const searchBtn = root.getElementById('search');
-    const authed = () => { try { return !!localStorage.getItem('luaprotect_user'); } catch (_) { return false; } };
-    const syncSearch = () => { searchBtn.hidden = !authed() || /^\/(login|register|forgot|reset)/.test(location.pathname); };
-    syncSearch();
-    setInterval(syncSearch, 1000);
+    searchEl = searchBtn;
+    searchBtn.hidden = !authState;
+    if (!SPLIT) {
+      const authed = () => { try { return !!localStorage.getItem('luaprotect_user'); } catch (_) { return false; } };
+      const syncSearch = () => { searchBtn.hidden = !authed() || /^\/(login|register|forgot|reset)/.test(location.pathname); };
+      syncSearch();
+      setInterval(syncSearch, 1000);
+    }
     const drag = root.getElementById('drag');
     bar.addEventListener('mousedown', (e) => { if (e.button === 0 && (e.target === drag || e.target === bar || e.target.classList.contains('brand'))) send('drag'); });
     bar.addEventListener('dblclick', (e) => { if (e.target === drag || e.target === bar) send('max'); });
 
-    if (!MAC) {
+    if (!MAC && !SPLIT) {
       const dirs = { n: 'cursor:ns-resize;top:0;left:6px;right:6px;height:4px', s: 'cursor:ns-resize;bottom:0;left:6px;right:6px;height:4px',
         w: 'cursor:ew-resize;left:0;top:6px;bottom:6px;width:4px', e: 'cursor:ew-resize;right:0;top:6px;bottom:6px;width:4px',
         nw: 'cursor:nwse-resize;top:0;left:0;width:8px;height:8px', ne: 'cursor:nesw-resize;top:0;right:0;width:8px;height:8px',

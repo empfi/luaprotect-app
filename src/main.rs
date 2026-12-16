@@ -7,13 +7,15 @@ use tao::{
     window::{Fullscreen, Icon, ResizeDirection, Window, WindowBuilder},
 };
 use std::path::PathBuf;
-use wry::{NewWindowResponse, WebViewBuilder};
+use wry::{dpi::{LogicalPosition, LogicalSize as WLogicalSize}, NewWindowResponse, Rect, WebViewBuilder};
 
 #[cfg(target_os = "macos")]
 use tao::platform::macos::WindowBuilderExtMacOS;
 
 const DEFAULT_URL: &str = "https://dashboard.luaprotect.dev";
 const TOPBAR_JS: &str = include_str!("topbar.js");
+const PAGE_JS: &str = include_str!("page.js");
+const BAR_H: f64 = 40.0;
 
 /// Hosts that stay inside the app (login flows included). Everything else opens in the browser.
 const INTERNAL: &[&str] = &[
@@ -89,6 +91,15 @@ fn save_state(window: &Window) {
     );
 }
 
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn layout(window: &Window) -> (Rect, Rect) {
+    let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+    let (w, h) = (size.width, size.height);
+    let bar = Rect { position: LogicalPosition::new(0.0, 0.0).into(), size: WLogicalSize::new(w, BAR_H).into() };
+    let page = Rect { position: LogicalPosition::new(0.0, BAR_H).into(), size: WLogicalSize::new(w, (h - BAR_H).max(1.0)).into() };
+    (bar, page)
+}
+
 fn direction(s: &str) -> Option<ResizeDirection> {
     Some(match s {
         "n" => ResizeDirection::North,
@@ -136,11 +147,17 @@ fn main() -> wry::Result<()> {
     }
     let window = wb.build(&event_loop).expect("failed to create window");
 
-    let init = TOPBAR_JS
-        .replace("__LP_MAC__", if mac { "true" } else { "false" })
+    let split = cfg!(any(target_os = "windows", target_os = "macos"));
+    let flag = |b: bool| if b { "true" } else { "false" };
+    let bar_js = TOPBAR_JS
+        .replace("__LP_MAC__", flag(mac))
+        .replace("__LP_SPLIT__", flag(split))
         .replace("__LP_HOME__", &format!("{url:?}"));
+    let page_js = PAGE_JS.replace("__LP_MAC__", flag(mac));
+    let init = if split { page_js } else { bar_js.clone() };
     let home = url.clone();
 
+    let bar_proxy = proxy.clone();
     let builder = WebViewBuilder::new()
         .with_url(&url)
         .with_initialization_script(&init)
@@ -166,12 +183,27 @@ fn main() -> wry::Result<()> {
             let _ = proxy.send_event(req.body().to_string());
         });
 
+    // Windows/macOS: the topbar is its own webview and the page gets the area below it, so the
+    // page's 100vh is the real visible height. Linux injects the bar into the page instead.
     #[cfg(any(target_os = "windows", target_os = "macos"))]
-    let webview = builder.build(&window)?;
+    let (webview, bar_view) = {
+        let (bar_r, page_r) = layout(&window);
+        let page = builder.with_bounds(page_r).build_as_child(&window)?;
+        let bar = WebViewBuilder::new()
+            .with_html("<!doctype html><html><head><meta charset=utf-8></head><body></body></html>")
+            .with_initialization_script(&bar_js)
+            .with_bounds(bar_r)
+            .with_ipc_handler(move |req| {
+                let _ = bar_proxy.send_event(req.body().to_string());
+            })
+            .build_as_child(&window)?;
+        (page, bar)
+    };
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let webview = {
         use tao::platform::unix::WindowExtUnix;
         use wry::WebViewBuilderExtUnix;
+        let _ = &bar_proxy;
         let vbox = window.default_vbox().expect("no gtk vbox");
         builder.build_gtk(vbox)?
     };
@@ -183,7 +215,17 @@ fn main() -> wry::Result<()> {
                 save_state(&window);
                 *flow = ControlFlow::Exit;
             }
+            #[cfg(any(target_os = "windows", target_os = "macos"))]
+            Event::WindowEvent { event: WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }, .. } => {
+                let (bar_r, page_r) = layout(&window);
+                let _ = bar_view.set_bounds(bar_r);
+                let _ = webview.set_bounds(page_r);
+            }
             Event::UserEvent(cmd) => match cmd.as_str() {
+                "search" => {
+                    let js = "(()=>{const m=/Mac/i.test(navigator.platform);const i={key:'k',code:'KeyK',keyCode:75,which:75,ctrlKey:!m,metaKey:m,bubbles:true,cancelable:true};(document.activeElement||document.body).dispatchEvent(new KeyboardEvent('keydown',i))})()";
+                    let _ = webview.evaluate_script(js);
+                }
                 "back" => { let _ = webview.evaluate_script("history.back()"); }
                 "forward" => { let _ = webview.evaluate_script("history.forward()"); }
                 "reload" => { let _ = webview.evaluate_script("location.reload()"); }
@@ -200,7 +242,12 @@ fn main() -> wry::Result<()> {
                 }
                 "drag" => { let _ = window.drag_window(); }
                 other => {
-                    if let Some(u) = other.strip_prefix("goto:") {
+                    if let Some(a) = other.strip_prefix("auth:") {
+                        #[cfg(any(target_os = "windows", target_os = "macos"))]
+                        let _ = bar_view.evaluate_script(&format!("window.__lpAuth&&window.__lpAuth({})", a == "1"));
+                        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+                        let _ = a;
+                    } else if let Some(u) = other.strip_prefix("goto:") {
                         let _ = webview.load_url(u);
                     } else if let Some(d) = other.strip_prefix("resize:").and_then(direction) {
                         let _ = window.drag_resize_window(d);
