@@ -22,6 +22,17 @@
 
 ---
 
+## Download
+
+Grab the installer for your system from the [latest release](../../releases/latest):
+
+| System | File |
+| --- | --- |
+| Windows | `LuaProtect-Setup-x64.exe` (installs per user, no admin needed) |
+| macOS | `LuaProtect-macOS.dmg` (drag LuaProtect to Applications) |
+| Linux | `LuaProtect-linux-amd64.deb` |
+
+
 ## What it is
 
 LuaProtect Desktop shows your dashboard in its own window with a clean, frameless topbar. It uses the

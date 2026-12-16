@@ -1,0 +1,40 @@
+#ifndef Version
+  #define Version "0.0.0"
+#endif
+#ifndef Bin
+  #define Bin "luaprotect-windows-x64.exe"
+#endif
+
+[Setup]
+AppId={{AE30F27D-B34F-4693-9108-DF4E7CA085EF}
+AppName=LuaProtect
+AppVersion={#Version}
+AppPublisher=LuaProtect
+AppPublisherURL=https://luaprotect.dev
+DefaultDirName={localappdata}\Programs\LuaProtect
+DefaultGroupName=LuaProtect
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+SetupIconFile=..\..\assets\icon.ico
+UninstallDisplayIcon={app}\LuaProtect.exe
+OutputDir=..\..\dist
+OutputBaseFilename=LuaProtect-Setup-x64
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+CloseApplications=yes
+
+[Tasks]
+Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
+
+[Files]
+Source: "..\..\{#Bin}"; DestDir: "{app}"; DestName: "LuaProtect.exe"; Flags: ignoreversion
+
+[Icons]
+Name: "{autoprograms}\LuaProtect"; Filename: "{app}\LuaProtect.exe"
+Name: "{autodesktop}\LuaProtect"; Filename: "{app}\LuaProtect.exe"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\LuaProtect.exe"; Description: "Launch LuaProtect"; Flags: nowait postinstall skipifsilent
