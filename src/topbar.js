@@ -30,25 +30,32 @@
     .upd[hidden]{display:none}
     @keyframes upd-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
     .win{display:flex}
-    .ov{position:fixed;inset:0;z-index:10;display:grid;place-items:center;background:#09090b;color:#f4f4f6;
+    .ov{position:fixed;inset:0;z-index:10;display:grid;place-items:center;overflow:hidden;background:#09090b;color:#f4f4f6;
       font:500 13px/1.4 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;animation:ov-in .3s ease both}
-    .ov.out{animation:ov-out .45s cubic-bezier(.4,0,.2,1) forwards}
-    .ov .col{display:flex;flex-direction:column;align-items:center}
-    .ov .logo{width:56px;height:67px;overflow:visible}
-    .ov .p1,.ov .p2,.ov .p3{opacity:0;animation:ov-piece .7s cubic-bezier(.2,.8,.2,1) forwards}
-    .ov .p1{--y:-18px;--x:0px;animation-delay:.15s}
-    .ov .p3{--y:0px;--x:22px;animation-delay:.3s}
-    .ov .p2{--y:18px;--x:0px;animation-delay:.45s}
-    .ov h1{margin:26px 0 0;font-size:17px;font-weight:600;letter-spacing:-.01em;opacity:0;animation:ov-up .5s cubic-bezier(.2,.8,.2,1) .95s forwards}
-    .ov p{margin:6px 0 0;font-size:12.5px;color:rgba(244,244,246,.5);opacity:0;animation:ov-up .5s cubic-bezier(.2,.8,.2,1) 1.1s forwards}
-    .ov .line{width:120px;height:2px;margin-top:22px;border-radius:2px;background:rgba(244,244,246,.08);overflow:hidden;opacity:0;animation:ov-up .4s ease 1.2s forwards}
-    .ov .line i{display:block;height:100%;width:100%;background:#f4f4f6;transform:scaleX(0);transform-origin:left;animation:ov-fill 1.6s cubic-bezier(.4,0,.2,1) 1.3s forwards}
+    .ov:before{content:"";position:absolute;inset:0;opacity:0;animation:ov-in 1.2s ease .1s forwards;
+      background-image:radial-gradient(rgba(244,244,246,.11) 1px,transparent 1.3px);background-size:24px 24px;
+      -webkit-mask-image:radial-gradient(circle at 50% 44%,#000 0,transparent 58%);mask-image:radial-gradient(circle at 50% 44%,#000 0,transparent 58%)}
+    .ov.out{animation:ov-out .5s cubic-bezier(.4,0,.2,1) forwards}
+    .ov .col{position:relative;display:flex;flex-direction:column;align-items:center}
+    .ov .logo{width:132px;height:158px;overflow:visible;stroke:none;fill:none;animation:ov-settle .9s cubic-bezier(.3,0,.2,1) 1s both}
+    .ov .p1,.ov .p2,.ov .p3{opacity:0;animation:ov-piece .9s cubic-bezier(.16,1.1,.3,1) forwards}
+    .ov .p1{--x:0px;--y:-46px;animation-delay:.1s}
+    .ov .p3{--x:46px;--y:0px;animation-delay:.28s}
+    .ov .p2{--x:0px;--y:46px;animation-delay:.46s}
+    .ov .sheen{transform:translateX(-150px) skewX(-18deg);animation:ov-sheen .95s cubic-bezier(.4,0,.2,1) 1.05s forwards}
+    .ov h1{margin:34px 0 0;font-size:26px;font-weight:650;letter-spacing:-.025em;opacity:0;animation:ov-up .6s cubic-bezier(.2,.8,.2,1) .95s forwards}
+    .ov h1 b{font-weight:650;background:linear-gradient(180deg,#bfdbfe,#3b82f6);-webkit-background-clip:text;background-clip:text;color:transparent}
+    .ov p{margin:8px 0 0;font-size:13.5px;color:rgba(244,244,246,.5);opacity:0;animation:ov-up .6s cubic-bezier(.2,.8,.2,1) 1.1s forwards}
+    .ov .line{width:168px;height:3px;margin-top:30px;border-radius:3px;background:rgba(244,244,246,.08);overflow:hidden;opacity:0;animation:ov-up .4s ease 1.2s forwards}
+    .ov .line i{display:block;height:100%;width:100%;border-radius:3px;background:linear-gradient(90deg,#60a5fa,#2563eb);transform:scaleX(0);transform-origin:left;animation:ov-fill 1.9s cubic-bezier(.45,0,.2,1) 1.25s forwards}
     @keyframes ov-in{from{opacity:0}to{opacity:1}}
-    @keyframes ov-out{to{opacity:0;transform:translateY(-8px)}}
-    @keyframes ov-piece{from{opacity:0;transform:translate(var(--x),var(--y))}to{opacity:1;transform:none}}
-    @keyframes ov-up{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+    @keyframes ov-out{to{opacity:0;transform:scale(1.03)}}
+    @keyframes ov-piece{from{opacity:0;transform:translate(var(--x),var(--y)) scale(.92)}to{opacity:1;transform:none}}
+    @keyframes ov-settle{0%{transform:scale(1)}45%{transform:scale(1.05)}100%{transform:scale(1)}}
+    @keyframes ov-sheen{to{transform:translateX(230px) skewX(-18deg)}}
+    @keyframes ov-up{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
     @keyframes ov-fill{to{transform:scaleX(1)}}
-    @media (prefers-reduced-motion:reduce){.ov *{animation-duration:.01s!important;animation-delay:0s!important}}
+    @media (prefers-reduced-motion:reduce){.ov *,.ov:before{animation-duration:.01s!important;animation-delay:0s!important}}
     .win button{width:46px;height:100%;border-radius:0}
     .win .close:hover{background:#e5484d;color:#fff}
     .host{--a:#ef3b2d}
@@ -111,10 +118,10 @@
     if (UPDATED) {
       const ov = document.createElement('div');
       ov.className = 'ov';
-      ov.innerHTML = `<div class="col"><svg class="logo" viewBox="0 0 84 100"><defs><linearGradient id="od" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="84" y2="100"><stop offset="0" stop-color="#60a5fa"/><stop offset="1" stop-color="#1d4ed8"/></linearGradient><linearGradient id="ol" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="84" y2="100"><stop offset="0" stop-color="#bfdbfe"/><stop offset="1" stop-color="#3b82f6"/></linearGradient></defs><rect class="p1" width="30" height="100" rx="7" fill="url(#od)"/><rect class="p2" x="38" y="70" width="30" height="30" rx="7" fill="url(#od)"/><path class="p3" fill="url(#ol)" d="M38 0H54A30 30 0 0 1 54 60H38Z"/></svg><h1>Updated to version ${UPDATED}</h1><p>You are on the latest LuaProtect</p><div class="line"><i></i></div></div>`;
+      ov.innerHTML = `<div class="col"><svg class="logo" viewBox="0 0 84 100"><defs><linearGradient id="od" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="84" y2="100"><stop offset="0" stop-color="#60a5fa"/><stop offset="1" stop-color="#1d4ed8"/></linearGradient><linearGradient id="ol" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="84" y2="100"><stop offset="0" stop-color="#bfdbfe"/><stop offset="1" stop-color="#3b82f6"/></linearGradient><linearGradient id="os" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><clipPath id="oc"><rect width="30" height="100" rx="7"/><rect x="38" y="70" width="30" height="30" rx="7"/><path d="M38 0H54A30 30 0 0 1 54 60H38Z"/></clipPath></defs><rect class="p1" width="30" height="100" rx="7" fill="url(#od)"/><rect class="p2" x="38" y="70" width="30" height="30" rx="7" fill="url(#od)"/><path class="p3" fill="url(#ol)" d="M38 0H54A30 30 0 0 1 54 60H38Z"/><g clip-path="url(#oc)"><rect class="sheen" x="-30" y="-10" width="46" height="120" fill="url(#os)"/></g></svg><h1>Updated to <b>${UPDATED}</b></h1><p>You are on the latest version of LuaProtect</p><div class="line"><i></i></div></div>`;
       root.appendChild(ov);
-      setTimeout(() => ov.classList.add('out'), 3000);
-      setTimeout(() => { ov.remove(); send('updated-done'); }, 3450);
+      setTimeout(() => ov.classList.add('out'), 3400);
+      setTimeout(() => { ov.remove(); send('updated-done'); }, 3900);
     }
     const upd = root.getElementById('upd');
     window.__lpUpdate = (v) => { upd.textContent = 'Restart to update to v' + v; upd.hidden = false; };
