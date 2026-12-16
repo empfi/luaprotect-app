@@ -8,7 +8,9 @@ use tao::{
 };
 mod update;
 use std::path::PathBuf;
-use wry::{dpi::{LogicalPosition, LogicalSize as WLogicalSize}, NewWindowResponse, Rect, WebViewBuilder};
+use wry::{NewWindowResponse, WebViewBuilder};
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+use wry::{dpi::{LogicalPosition, LogicalSize as WLogicalSize}, Rect};
 
 #[cfg(target_os = "macos")]
 use tao::platform::macos::WindowBuilderExtMacOS;
@@ -16,6 +18,7 @@ use tao::platform::macos::WindowBuilderExtMacOS;
 const DEFAULT_URL: &str = "https://dashboard.luaprotect.dev";
 const TOPBAR_JS: &str = include_str!("topbar.js");
 const PAGE_JS: &str = include_str!("page.js");
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 const BAR_H: f64 = 40.0;
 
 /// The app only ever shows the dashboard, over https, and nothing can change that at run time:
