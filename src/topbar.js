@@ -14,7 +14,6 @@
       user-select:none;-webkit-user-select:none;z-index:2147483647;padding-left:${MAC ? 78 : 12}px}
     .brand{display:flex;align-items:center;gap:8px;margin-right:8px;letter-spacing:-.01em;pointer-events:none;font-weight:600}
     .brand svg{width:15px;height:18px;stroke:none}
-    .nav{display:flex;align-items:center;gap:2px;margin-right:10px}
     .drag{flex:1;min-width:24px}
     .search span{flex:1;text-align:left}
     .search kbd{font:inherit;font-size:10.5px;opacity:.6}
@@ -23,6 +22,7 @@
     button:hover{background:rgba(255,255,255,.08);color:#fff}
     button:active{background:rgba(255,255,255,.14)}
     button:focus-visible,.search:focus-visible{outline:2px solid var(--a);outline-offset:-2px}
+    .search[hidden]{display:none}
     .search{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:8px;height:26px;width:168px;margin:7px 8px 7px 0;padding:0 8px;
       border:1px solid rgba(255,255,255,.09);border-radius:7px;background:rgba(255,255,255,.03);color:rgba(255,255,255,.5);cursor:default}
     .search:hover{background:rgba(255,255,255,.07);color:#fff}
@@ -38,13 +38,8 @@
   const html = `
     <div class="bar host" id="bar">
       <div class="brand">${mark('')}LuaProtect</div>
-      <div class="nav">
-        <button data-a="back" title="Back (Alt+Left)">${ic('<path d="M10 3 5 8l5 5"/>')}</button>
-        <button data-a="forward" title="Forward (Alt+Right)">${ic('<path d="m6 3 5 5-5 5"/>')}</button>
-        <button data-a="reload" title="Reload (${MAC ? 'Cmd' : 'Ctrl'}+R)">${ic('<path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13 2.5V5h-2.5"/>')}</button>
-      </div>
       <div class="drag" id="drag"></div>
-      <button class="search" id="search">${ic('<circle cx="7" cy="7" r="4"/><path d="m10 10 3 3"/>')}<span>Search</span><kbd>${MAC ? '&#8984; K' : 'Ctrl K'}</kbd></button>
+      <button class="search" id="search" hidden>${ic('<circle cx="7" cy="7" r="4"/><path d="m10 10 3 3"/>')}<span>Search</span><kbd>${MAC ? '&#8984; K' : 'Ctrl K'}</kbd></button>
       ${MAC ? '' : `<div class="win">
         <button data-a="min" title="Minimize">${ic('<path d="M3 8h10"/>')}</button>
         <button data-a="max" title="Maximize">${ic('<rect x="3" y="3" width="10" height="10" rx="1"/>')}</button>
@@ -94,6 +89,12 @@
       if (b.id === 'search') paletteKey();
       else send(b.dataset.a);
     });
+    // The search pill only makes sense inside the dashboard, so it waits for a signed-in user.
+    const searchBtn = root.getElementById('search');
+    const authed = () => { try { return !!localStorage.getItem('luaprotect_user'); } catch (_) { return false; } };
+    const syncSearch = () => { searchBtn.hidden = !authed() || /^\/(login|register|forgot|reset)/.test(location.pathname); };
+    syncSearch();
+    setInterval(syncSearch, 1000);
     const drag = root.getElementById('drag');
     bar.addEventListener('mousedown', (e) => { if (e.button === 0 && (e.target === drag || e.target === bar || e.target.classList.contains('brand'))) send('drag'); });
     bar.addEventListener('dblclick', (e) => { if (e.target === drag || e.target === bar) send('max'); });
