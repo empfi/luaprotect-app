@@ -81,8 +81,8 @@
     // The page lives in a fixed box below the bar so its own fixed headers and sidebars
     // line up under it instead of sliding behind it.
     const s = document.createElement('style');
-    s.textContent = `html{overflow:hidden!important;background:#09090b}
-      body{position:fixed!important;top:${H}px;left:0;right:0;bottom:0;margin:0!important;overflow:auto;transform:translateZ(0)}`;
+    s.textContent = `html{overflow:hidden!important;scrollbar-gutter:auto!important;background:#09090b}
+      body{position:fixed!important;top:${H}px!important;left:0!important;right:0!important;bottom:0!important;width:auto!important;height:auto!important;min-width:0!important;max-width:none!important;min-height:0!important;max-height:none!important;margin:0!important;overflow:auto!important;transform:translateZ(0)}`;
     document.head.appendChild(s);
 
 
