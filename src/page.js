@@ -4,6 +4,14 @@
   const MAC = __LP_MAC__;
   const send = (m) => window.ipc.postMessage(m);
 
+  // The site's skip link is parked just above the page; in this window its edge can peek
+  // out at the top, so keep it fully hidden until it is focused.
+  const css = document.createElement('style');
+  css.textContent = '.skip-to-content:not(:focus){transform:translateY(-200%)!important}';
+  const addCss = () => { if (!css.isConnected) (document.head || document.documentElement).appendChild(css); };
+  if (document.documentElement) addCss();
+  document.addEventListener('DOMContentLoaded', addCss);
+
   // Shortcuts (Cmd on macOS, Ctrl elsewhere).
   window.addEventListener('keydown', (e) => {
     if (!e.isTrusted) return;
