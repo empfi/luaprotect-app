@@ -44,9 +44,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: Stamp the version
-        shell: bash
-        run: perl -0pi -e 's/^version = ".*?"/version = "${{ needs.version.outputs.version }}"/m' Cargo.toml
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
@@ -54,8 +51,14 @@ jobs:
           sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
+          components: clippy
           targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || matrix.target }}
       - uses: Swatinem/rust-cache@v2
+      - name: Check
+        run: cargo clippy --release --locked -- -D warnings
+      - name: Stamp the version
+        shell: bash
+        run: perl -0pi -e 's/^version = ".*?"/version = "${{ needs.version.outputs.version }}"/m' Cargo.toml
       - name: Build (Windows, Linux)
         if: runner.os != 'macOS'
         run: cargo build --release --target ${{ matrix.target }}
