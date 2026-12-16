@@ -252,8 +252,9 @@ fn main() -> wry::Result<()> {
     let bar_js = TOPBAR_JS
         .replace("__LP_MAC__", flag(mac))
         .replace("__LP_SPLIT__", flag(split))
+        .replace("__LP_VER__", env!("CARGO_PKG_VERSION"))
         .replace("__LP_HOME__", &format!("{url:?}"));
-    let page_js = PAGE_JS.replace("__LP_MAC__", flag(mac));
+    let page_js = PAGE_JS.replace("__LP_MAC__", flag(mac)).replace("__LP_VER__", env!("CARGO_PKG_VERSION"));
     let init = if split { page_js } else { bar_js.clone() };
     let home = url.clone();
 

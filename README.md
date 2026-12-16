@@ -1,80 +1,89 @@
-# LuaProtect Desktop
+<p align="center">
+  <img src="assets/icon.png" width="96" height="96" alt="LuaProtect app icon">
+</p>
 
-A small native desktop wrapper for the [LuaProtect dashboard](https://dashboard.luaprotect.dev),
-built with Rust, [wry](https://github.com/tauri-apps/wry) and [tao](https://github.com/tauri-apps/tao).
-It uses the system webview (WebView2 / WKWebView / WebKitGTK) and adds a custom frameless topbar
-with window controls (the dashboard has its own search).
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/lockup-on-dark.png">
+    <img src="assets/lockup-on-light.png" height="44" alt="LuaProtect">
+  </picture>
+</p>
 
-## Scope
+<p align="center">
+  The native desktop app for the <a href="https://dashboard.luaprotect.dev">LuaProtect dashboard</a>.<br>
+  Windows · macOS · Linux — small, fast, written in Rust.
+</p>
 
-The app only shows `dashboard.luaprotect.dev` (https only, fixed in the binary; no argument or environment variable changes it) (plus Cloudflare's Turnstile widget, which the login form embeds). Every other link, including other LuaProtect sites, opens in your normal browser.
+<p align="center">
+  <a href="../../releases"><b>Download</b></a> ·
+  <a href="https://dashboard.luaprotect.dev">Dashboard</a> ·
+  <a href="https://luaprotect.dev">Website</a>
+</p>
 
-## Download
+---
 
-Grab the latest build for Windows, Linux or macOS from the
-[Releases](../../releases) page.
+## What it is
 
-## Features
+LuaProtect Desktop shows your dashboard in its own window with a clean, frameless topbar. It uses the
+webview your OS already ships (WebView2, WKWebView or WebKitGTK) through [wry](https://github.com/tauri-apps/wry)
+and [tao](https://github.com/tauri-apps/tao), so it stays tiny and starts instantly.
 
 - Frameless window with a custom topbar (native traffic lights on macOS)
-- Login flows (Discord, GitHub, Google, Whop) stay in the app; other links open in your browser
-- Remembers window size and position between launches
+- Remembers window size and position
 - Keyboard shortcuts
+- Discord and Google sign-in through your normal browser, so your existing sessions just work
+- The dashboard knows it runs in the app and shows the app version in the account menu
 
 | Shortcut | Action |
 | --- | --- |
-| Ctrl/Cmd + R | Reload |
-| Alt + Left / Right | Back / forward |
-| F11 | Toggle fullscreen |
+| `Ctrl/Cmd` + `R` | Reload |
+| `Alt` + `←` / `→` | Back / forward |
+| `F11` | Toggle fullscreen |
+
+## Only the dashboard
+
+The app opens `dashboard.luaprotect.dev` and nothing else. That is fixed in the binary: no argument or
+environment variable can point it elsewhere. Every other link, including other LuaProtect sites, opens
+in your normal browser. The one exception is Cloudflare's Turnstile widget, which the login form embeds.
+
+## Signing in
+
+Email and password sign-in happens inside the app. For **Discord and Google** the app opens your browser:
+
+1. The app opens `dashboard.luaprotect.dev/desktop-login` with a one-time challenge.
+2. You sign in (if needed) and confirm. The page hands a single-use code, valid for 60 seconds, to the
+   app on `127.0.0.1`.
+3. The app redeems the code with its secret verifier (PKCE-style). That signs in the app only.
 
 ## Build from source
 
-Requires a recent stable [Rust](https://rustup.rs) toolchain.
+You need a recent stable [Rust](https://rustup.rs) toolchain.
 
 ```sh
 cargo build --release
 ```
 
-The binary is written to `target/release/LuaProtect` (`.exe` on Windows).
+The binary is written to `target/release/LuaProtect` (`LuaProtect.exe` on Windows).
 
-### Linux dependencies
-
-Debian/Ubuntu:
+On Debian/Ubuntu install the system libraries first:
 
 ```sh
 sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev \
   libxdo-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev
 ```
 
-## Configuration
-
-There is nothing to configure: the app always opens the dashboard, and no argument or environment
-variable can point it elsewhere.
-
-## Signing in
-
-Email and password sign-in happens inside the app. **Discord and Google** sign-in opens your normal
-browser, so your existing sessions are used, and then signs the app in:
-
-1. the app opens `dashboard.luaprotect.dev/desktop-login` in your browser with a one-time challenge;
-2. after you sign in (and confirm), the page hands a single-use code (valid for 60 seconds) to the
-   app on `127.0.0.1`;
-3. the app redeems the code together with its secret verifier (PKCE-style), which signs only the
-   app in.
-
-Window geometry is stored in `LuaProtect/window.json` inside your OS config directory
-(`%APPDATA%`, `~/Library/Application Support`, or `$XDG_CONFIG_HOME`/`~/.config`).
-
 ## Platform notes
 
 - **Windows:** needs the WebView2 runtime (preinstalled on Windows 11).
-- **macOS:** uses the native traffic-light buttons with a transparent titlebar. Release builds are
-  not code-signed or notarized; right-click the app and choose Open the first time.
+- **macOS:** release builds are not code-signed or notarized yet. Right-click the app and choose Open the first time.
 - **Linux:** needs WebKitGTK 4.1. Frameless dragging and resizing depend on your window manager.
 
-## Icon
+Window geometry is stored in `LuaProtect/window.json` in your OS config directory.
 
-`assets/mark.svg` is the LuaProtect logo; `assets/icon.png` and `assets/icon.ico` (glossy red app icon) are generated by `python scripts/gen_icon.py` (needs Pillow).
+## Branding
+
+`assets/mark.svg` is the LuaProtect mark. `assets/icon.png` and `assets/icon.ico` are generated by
+`python scripts/gen_icon.py` (needs Pillow).
 
 ## License
 

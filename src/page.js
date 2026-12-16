@@ -3,6 +3,8 @@
   window.__lpPage = true;
   const MAC = __LP_MAC__;
   const send = (m) => window.ipc.postMessage(m);
+  // Lets the website know it runs inside the desktop app (read by the dashboard, see utils/desktopApp.js).
+  try { Object.defineProperty(window, 'luaprotectApp', { value: Object.freeze({ version: '__LP_VER__', platform: MAC ? 'macos' : (/Win/.test(navigator.platform) ? 'windows' : 'linux') }) }); } catch (_) {}
 
   // The site's skip link is parked just above the page; in this window its edge can peek
   // out at the top, so keep it fully hidden until it is focused.

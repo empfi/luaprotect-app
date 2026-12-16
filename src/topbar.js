@@ -3,6 +3,7 @@
   window.__lpTopbar = true;
   const MAC = __LP_MAC__;
   const SPLIT = __LP_SPLIT__; // own webview above the page (Windows/macOS) instead of injected into it
+  if (!SPLIT) { try { Object.defineProperty(window, 'luaprotectApp', { value: Object.freeze({ version: '__LP_VER__', platform: 'linux' }) }); } catch (_) {} }
   const H = 40;
   const HOME = __LP_HOME__;
   const send = (m) => window.ipc.postMessage(m);
