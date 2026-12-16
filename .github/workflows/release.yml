@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset: luaprotect-windows-x64.exe
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            asset: luaprotect-linux-x64
+          - os: macos-latest
+            target: universal-apple-darwin
+            asset: luaprotect-macos-universal
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build (Windows, Linux)
+        if: runner.os != 'macOS'
+        run: cargo build --release --locked
+      - name: Build (macOS universal)
+        if: runner.os == 'macOS'
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+          lipo -create -output luaprotect-app \
+            target/aarch64-apple-darwin/release/luaprotect-app \
+            target/x86_64-apple-darwin/release/luaprotect-app
+
+      - name: Stage asset
+        shell: bash
+        run: |
+          case "${{ runner.os }}" in
+            Windows) cp target/release/luaprotect-app.exe "${{ matrix.asset }}" ;;
+            Linux)   cp target/release/luaprotect-app "${{ matrix.asset }}" ;;
+            macOS)   cp luaprotect-app "${{ matrix.asset }}" ;;
+          esac
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.asset }}

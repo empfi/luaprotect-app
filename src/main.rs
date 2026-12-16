@@ -1,0 +1,213 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use tao::{
+    dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
+    event::{Event, WindowEvent},
+    event_loop::{ControlFlow, EventLoopBuilder},
+    window::{Fullscreen, Icon, ResizeDirection, Window, WindowBuilder},
+};
+use std::path::PathBuf;
+use wry::{NewWindowResponse, WebViewBuilder};
+
+#[cfg(target_os = "macos")]
+use tao::platform::macos::WindowBuilderExtMacOS;
+
+const DEFAULT_URL: &str = "https://dashboard.luaprotect.dev";
+const TOPBAR_JS: &str = include_str!("topbar.js");
+
+/// Hosts that stay inside the app (login flows included). Everything else opens in the browser.
+const INTERNAL: &[&str] = &[
+    "luaprotect.dev",
+    "discord.com",
+    "github.com",
+    "whop.com",
+    "google.com",
+    "localhost",
+    "127.0.0.1",
+];
+
+fn is_internal(url: &str) -> bool {
+    let rest = match url.split_once("://") {
+        Some((scheme, rest)) if scheme == "http" || scheme == "https" => rest,
+        Some(("about" | "blob" | "data", _)) => return true,
+        _ => return url.starts_with("about:"),
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host.rsplit('@').next().unwrap_or("");
+    let host = host.split(':').next().unwrap_or("").to_ascii_lowercase();
+    INTERNAL.iter().any(|d| host == *d || host.ends_with(&format!(".{d}")))
+}
+
+fn window_icon() -> Option<Icon> {
+    let mut reader = png::Decoder::new(include_bytes!("../assets/icon.png").as_slice())
+        .read_info()
+        .ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buf).ok()?;
+    buf.truncate(info.buffer_size());
+    Icon::from_rgba(buf, info.width, info.height).ok()
+}
+
+/// Window geometry persisted as `{"x":..,"y":..,"w":..,"h":..}` in the OS config dir.
+fn state_path() -> Option<PathBuf> {
+    let base = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"))
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+    }?;
+    Some(base.join("LuaProtect").join("window.json"))
+}
+
+fn json_num(s: &str, key: &str) -> Option<i32> {
+    let rest = &s[s.find(&format!("\"{key}\":"))? + key.len() + 3..];
+    let end = rest.find([',', '}']).unwrap_or(rest.len());
+    rest[..end].trim().parse().ok()
+}
+
+fn load_state() -> Option<(i32, i32, u32, u32)> {
+    let s = std::fs::read_to_string(state_path()?).ok()?;
+    let (w, h) = (json_num(&s, "w")?, json_num(&s, "h")?);
+    (w >= 900 && h >= 600).then(|| (json_num(&s, "x").unwrap_or(0), json_num(&s, "y").unwrap_or(0), w as u32, h as u32))
+}
+
+fn save_state(window: &Window) {
+    if window.is_maximized() || window.is_minimized() || window.fullscreen().is_some() {
+        return;
+    }
+    let (Some(path), Ok(pos)) = (state_path(), window.outer_position()) else { return };
+    let size = window.inner_size();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(
+        path,
+        format!("{{\"x\":{},\"y\":{},\"w\":{},\"h\":{}}}", pos.x, pos.y, size.width, size.height),
+    );
+}
+
+fn direction(s: &str) -> Option<ResizeDirection> {
+    Some(match s {
+        "n" => ResizeDirection::North,
+        "s" => ResizeDirection::South,
+        "e" => ResizeDirection::East,
+        "w" => ResizeDirection::West,
+        "nw" => ResizeDirection::NorthWest,
+        "ne" => ResizeDirection::NorthEast,
+        "sw" => ResizeDirection::SouthWest,
+        "se" => ResizeDirection::SouthEast,
+        _ => return None,
+    })
+}
+
+fn main() -> wry::Result<()> {
+    // `luaprotect-app [url]` or LUAPROTECT_URL, handy for pointing at a dev server.
+    let url = std::env::args()
+        .nth(1)
+        .or_else(|| std::env::var("LUAPROTECT_URL").ok())
+        .unwrap_or_else(|| DEFAULT_URL.to_string());
+
+    let event_loop = EventLoopBuilder::<String>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
+    let popup_proxy = proxy.clone();
+
+    let mac = cfg!(target_os = "macos");
+    let mut wb = WindowBuilder::new()
+        .with_title("LuaProtect")
+        .with_inner_size(LogicalSize::new(1280.0, 800.0))
+        .with_min_inner_size(LogicalSize::new(900.0, 600.0))
+        .with_window_icon(window_icon());
+    if let Some((x, y, w, h)) = load_state() {
+        wb = wb.with_inner_size(PhysicalSize::new(w, h)).with_position(PhysicalPosition::new(x, y));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        wb = wb
+            .with_titlebar_transparent(true)
+            .with_fullsize_content_view(true)
+            .with_title_hidden(true);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        wb = wb.with_decorations(false);
+    }
+    let window = wb.build(&event_loop).expect("failed to create window");
+
+    let init = TOPBAR_JS
+        .replace("__LP_MAC__", if mac { "true" } else { "false" })
+        .replace("__LP_HOME__", &format!("{url:?}"));
+    let home = url.clone();
+
+    let builder = WebViewBuilder::new()
+        .with_url(&url)
+        .with_initialization_script(&init)
+        .with_back_forward_navigation_gestures(true)
+        .with_navigation_handler(|u| {
+            if is_internal(&u) {
+                true
+            } else {
+                let _ = open::that(&u);
+                false
+            }
+        })
+        .with_new_window_req_handler(move |u, _| {
+            if is_internal(&u) {
+                // OAuth popups load in this window instead of opening a second one.
+                let _ = popup_proxy.send_event(format!("goto:{u}"));
+            } else {
+                let _ = open::that(&u);
+            }
+            NewWindowResponse::Deny
+        })
+        .with_ipc_handler(move |req| {
+            let _ = proxy.send_event(req.body().to_string());
+        });
+
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    let webview = builder.build(&window)?;
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let webview = {
+        use tao::platform::unix::WindowExtUnix;
+        use wry::WebViewBuilderExtUnix;
+        let vbox = window.default_vbox().expect("no gtk vbox");
+        builder.build_gtk(vbox)?
+    };
+
+    event_loop.run(move |event, _, flow| {
+        *flow = ControlFlow::Wait;
+        match event {
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                save_state(&window);
+                *flow = ControlFlow::Exit;
+            }
+            Event::UserEvent(cmd) => match cmd.as_str() {
+                "back" => { let _ = webview.evaluate_script("history.back()"); }
+                "forward" => { let _ = webview.evaluate_script("history.forward()"); }
+                "reload" => { let _ = webview.evaluate_script("location.reload()"); }
+                "home" => { let _ = webview.load_url(&home); }
+                "min" => window.set_minimized(true),
+                "max" => window.set_maximized(!window.is_maximized()),
+                "close" => {
+                    save_state(&window);
+                    *flow = ControlFlow::Exit;
+                }
+                "fullscreen" => {
+                    let fs = window.fullscreen().is_none().then_some(Fullscreen::Borderless(None));
+                    window.set_fullscreen(fs);
+                }
+                "drag" => { let _ = window.drag_window(); }
+                other => {
+                    if let Some(u) = other.strip_prefix("goto:") {
+                        let _ = webview.load_url(u);
+                    } else if let Some(d) = other.strip_prefix("resize:").and_then(direction) {
+                        let _ = window.drag_resize_window(d);
+                    }
+                }
+            },
+            _ => {}
+        }
+    });
+}
