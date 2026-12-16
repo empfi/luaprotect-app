@@ -105,6 +105,7 @@
     bar.addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b) return;
+      if (b.id === 'upd') { const r = b.getBoundingClientRect(); send('update:' + Math.max(0, Math.round(window.innerWidth - (r.left + r.width / 2)))); return; }
       send(b.dataset.a);
     });
     if (UPDATED) {

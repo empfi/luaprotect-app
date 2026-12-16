@@ -4,17 +4,20 @@
   const MAC = __LP_MAC__;
   const send = (m) => window.ipc.postMessage(m);
 
-  window.__lpConfirmUpdate = () => {
+  window.__lpConfirmUpdate = (cx) => {
     if (document.getElementById('lp-update-confirm')) return;
     const host = document.createElement('div');
     host.id = 'lp-update-confirm';
-    host.style.cssText = 'position:fixed;top:10px;right:14px;z-index:2147483647';
+    const sb = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
+    const right = Math.max(10, cx - sb - 130);
+    const arrow = Math.min(236, Math.max(14, cx - sb - right - 5));
+    host.style.cssText = `position:fixed;top:14px;right:${right}px;z-index:2147483647`;
     const root = host.attachShadow({ mode: 'open' });
     root.innerHTML = `<style>
       .tip{position:relative;width:260px;box-sizing:border-box;padding:14px;border-radius:12px;background:rgb(16,16,20);color:#f4f4f6;
         border:1px solid rgba(255,255,255,.1);box-shadow:0 14px 40px rgba(0,0,0,.55);font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
         animation:in .18s cubic-bezier(.2,.8,.2,1)}
-      .tip:before{content:"";position:absolute;top:-6px;right:34px;width:10px;height:10px;transform:rotate(45deg);background:rgb(16,16,20);
+      .tip:before{content:"";position:absolute;top:-6px;right:${arrow}px;width:10px;height:10px;transform:rotate(45deg);background:rgb(16,16,20);
         border-left:1px solid rgba(255,255,255,.1);border-top:1px solid rgba(255,255,255,.1)}
       b{display:block;font-size:13.5px;margin-bottom:4px}
       p{margin:0 0 12px;color:rgba(244,244,246,.62)}

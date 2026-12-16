@@ -339,6 +339,7 @@ fn main() -> wry::Result<()> {
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     let mut overlay = updated;
     let check_proxy = event_loop.create_proxy();
+    let mut pill_cx = String::from("220");
 
     let login_gen = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
     let login_proxy = event_loop.create_proxy();
@@ -373,20 +374,8 @@ fn main() -> wry::Result<()> {
                     window.set_fullscreen(fs);
                 }
                 "drag" => { let _ = window.drag_window(); }
-                "update" => {
-                    let proxy = check_proxy.clone();
-                    let ask = webview.evaluate_script_with_callback(
-                        "(window.__lpHasUnsaved && window.__lpHasUnsaved()) ? '1' : '0'",
-                        move |r| {
-                            let _ = proxy.send_event(if r.contains('1') { "update-unsaved" } else { "update-go" }.to_string());
-                        },
-                    );
-                    if ask.is_err() {
-                        let _ = check_proxy.send_event("update-go".to_string());
-                    }
-                }
                 "update-unsaved" => {
-                    let _ = webview.evaluate_script("window.__lpConfirmUpdate && window.__lpConfirmUpdate()");
+                    let _ = webview.evaluate_script(&format!("window.__lpConfirmUpdate && window.__lpConfirmUpdate({pill_cx})"));
                 }
                 "update-go" => {
                     if update::apply().is_ok() {
@@ -400,6 +389,19 @@ fn main() -> wry::Result<()> {
                         overlay = false;
                         let (bar_r, _) = layout(&window);
                         let _ = bar_view.set_bounds(bar_r);
+                    }
+                }
+                other if other.strip_prefix("update:").is_some_and(|v| !v.is_empty() && v.len() <= 5 && v.bytes().all(|b| b.is_ascii_digit())) => {
+                    pill_cx = other["update:".len()..].to_string();
+                    let proxy = check_proxy.clone();
+                    let ask = webview.evaluate_script_with_callback(
+                        "(window.__lpHasUnsaved && window.__lpHasUnsaved()) ? '1' : '0'",
+                        move |r| {
+                            let _ = proxy.send_event(if r.contains('1') { "update-unsaved" } else { "update-go" }.to_string());
+                        },
+                    );
+                    if ask.is_err() {
+                        let _ = check_proxy.send_event("update-go".to_string());
                     }
                 }
                 other => {
