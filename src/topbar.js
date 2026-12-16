@@ -6,6 +6,7 @@
   if (!SPLIT) { try { Object.defineProperty(window, 'luaprotectApp', { value: Object.freeze({ version: '__LP_VER__', platform: 'linux' }) }); } catch (_) {} }
   const H = 40;
   const HOME = __LP_HOME__;
+  const UPDATED = __LP_UPDATED__;
   const send = (m) => window.ipc.postMessage(m);
 
   const css = `
@@ -29,6 +30,35 @@
     .upd[hidden]{display:none}
     @keyframes upd-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
     .win{display:flex}
+    .ov{position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;overflow:hidden;background:#050508;animation:ov-in .35s ease both}
+    .ov.out{animation:ov-out .6s ease forwards}
+    .ov .glow{position:absolute;width:140vmax;height:140vmax;left:50%;top:50%;margin:-70vmax 0 0 -70vmax;
+      background:radial-gradient(circle,rgba(59,130,246,.34) 0%,rgba(37,99,235,.14) 18%,transparent 42%);
+      transform:scale(.2);animation:ov-glow 2.4s cubic-bezier(.2,.8,.2,1) .1s forwards}
+    .ov .stage{position:relative;width:220px;height:220px;display:grid;place-items:center}
+    .ov .ring{position:absolute;inset:0;border-radius:50%;border:1.5px solid rgba(96,165,250,.55);opacity:0;animation:ov-ring 2.2s cubic-bezier(.15,.7,.2,1) forwards;animation-delay:calc(.35s + var(--d)*.28s)}
+    .ov .sweep{position:absolute;inset:18px;border-radius:50%;
+      background:conic-gradient(from 0deg,transparent 0 55%,rgba(147,197,253,.95) 100%);
+      -webkit-mask:radial-gradient(circle,transparent 62%,#000 63%,#000 66%,transparent 67%);mask:radial-gradient(circle,transparent 62%,#000 63%,#000 66%,transparent 67%);
+      opacity:0;animation:ov-sweep 1.5s cubic-bezier(.4,0,.2,1) .25s forwards}
+    .ov .logo{stroke:none;width:78px;height:93px;opacity:0;filter:blur(14px);transform:scale(.55) rotate(-8deg);animation:ov-logo .9s cubic-bezier(.2,1.1,.3,1) .45s forwards}
+    .ov .dot{position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;background:#93c5fd;opacity:0;
+      animation:ov-dot 1.5s cubic-bezier(.1,.7,.2,1) forwards;animation-delay:calc(.7s + var(--i)*.02s)}
+    .ov .txt{position:absolute;left:0;right:0;top:calc(50% + 150px);text-align:center;opacity:0;animation:ov-txt .8s cubic-bezier(.2,.8,.2,1) 1.25s forwards}
+    .ov .txt b{display:block;font-size:20px;font-weight:650;letter-spacing:-.01em;color:#f4f4f6}
+    .ov .txt span{display:block;margin-top:8px;font-size:12.5px;color:rgba(244,244,246,.55);letter-spacing:.14em;text-transform:uppercase}
+    .ov .tick{display:inline-block;width:14px;height:14px;margin:-2px 8px 0 0;vertical-align:middle}
+    .ov .tick path{fill:none;stroke:#60a5fa;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:20;stroke-dashoffset:20;animation:ov-tick .5s ease 1.7s forwards}
+    @keyframes ov-in{from{opacity:0}to{opacity:1}}
+    @keyframes ov-out{to{opacity:0;transform:scale(1.04)}}
+    @keyframes ov-glow{to{transform:scale(1)}}
+    @keyframes ov-ring{0%{opacity:.9;transform:scale(.25)}100%{opacity:0;transform:scale(3.4)}}
+    @keyframes ov-sweep{0%{opacity:0;transform:rotate(-120deg) scale(.7)}25%{opacity:1}100%{opacity:0;transform:rotate(420deg) scale(1.15)}}
+    @keyframes ov-logo{to{opacity:1;filter:blur(0);transform:none}}
+    @keyframes ov-dot{0%{opacity:0;transform:translate(0,0) scale(.4)}15%{opacity:1}100%{opacity:0;transform:translate(var(--x),var(--y)) scale(1)}}
+    @keyframes ov-txt{from{opacity:0;transform:translateY(10px);filter:blur(6px)}to{opacity:1;transform:none;filter:blur(0)}}
+    @keyframes ov-tick{to{stroke-dashoffset:0}}
+    @media (prefers-reduced-motion:reduce){.ov *{animation-duration:.01s!important;animation-delay:0s!important}}
     .win button{width:46px;height:100%;border-radius:0}
     .win .close:hover{background:#e5484d;color:#fff}
     .host{--a:#ef3b2d}
@@ -87,6 +117,18 @@
       if (!b) return;
       send(b.dataset.a);
     });
+    if (UPDATED) {
+      const dots = Array.from({ length: 28 }, (_, i) => {
+        const a = (i / 28) * Math.PI * 2 + (i % 2) * 0.12, r = 120 + (i % 5) * 38;
+        return `<i class="dot" style="--i:${i};--x:${Math.round(Math.cos(a) * r)}px;--y:${Math.round(Math.sin(a) * r)}px"></i>`;
+      }).join('');
+      const ov = document.createElement('div');
+      ov.className = 'ov';
+      ov.innerHTML = `<div class="glow"></div><div class="stage"><i class="ring" style="--d:0"></i><i class="ring" style="--d:1"></i><i class="ring" style="--d:2"></i><div class="sweep"></div>${mark('logo')}${dots}<div class="txt"><b>LuaProtect is up to date</b><span><svg class="tick" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg>Version ${UPDATED}</span></div></div>`;
+      root.appendChild(ov);
+      setTimeout(() => ov.classList.add('out'), 3300);
+      setTimeout(() => { ov.remove(); send('updated-done'); }, 3900);
+    }
     const upd = root.getElementById('upd');
     window.__lpUpdate = (v) => { upd.textContent = 'Restart to update to v' + v; upd.hidden = false; };
     if (window.__lpUpd) window.__lpUpdate(window.__lpUpd);

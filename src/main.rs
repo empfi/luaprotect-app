@@ -109,6 +109,12 @@ fn save_state(window: &Window) {
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
+fn full(window: &Window) -> Rect {
+    let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+    Rect { position: LogicalPosition::new(0.0, 0.0).into(), size: WLogicalSize::new(size.width, size.height).into() }
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 fn layout(window: &Window) -> (Rect, Rect) {
     let size = window.inner_size().to_logical::<f64>(window.scale_factor());
     let (w, h) = (size.width, size.height);
@@ -254,11 +260,13 @@ fn main() -> wry::Result<()> {
     let window = wb.build(&event_loop).expect("failed to create window");
 
     let split = cfg!(any(target_os = "windows", target_os = "macos"));
+    let updated = std::env::args().any(|a| a == "--updated");
     let flag = |b: bool| if b { "true" } else { "false" };
     let bar_js = TOPBAR_JS
         .replace("__LP_MAC__", flag(mac))
         .replace("__LP_SPLIT__", flag(split))
         .replace("__LP_VER__", env!("CARGO_PKG_VERSION"))
+        .replace("__LP_UPDATED__", &if updated { format!("'{}'", update::VERSION) } else { "''".to_string() })
         .replace("__LP_HOME__", &format!("{url:?}"));
     let page_js = PAGE_JS.replace("__LP_MAC__", flag(mac)).replace("__LP_VER__", env!("CARGO_PKG_VERSION"));
     let init = if split { page_js } else { bar_js.clone() };
@@ -324,6 +332,14 @@ fn main() -> wry::Result<()> {
         builder.build_gtk(vbox)?
     };
 
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    if updated {
+        let _ = bar_view.set_bounds(full(&window));
+    }
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    let mut overlay = updated;
+    let check_proxy = event_loop.create_proxy();
+
     let login_gen = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
     let login_proxy = event_loop.create_proxy();
     let mut pending: Option<PendingLogin> = None;
@@ -338,7 +354,7 @@ fn main() -> wry::Result<()> {
             #[cfg(any(target_os = "windows", target_os = "macos"))]
             Event::WindowEvent { event: WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }, .. } => {
                 let (bar_r, page_r) = layout(&window);
-                let _ = bar_view.set_bounds(bar_r);
+                let _ = bar_view.set_bounds(if overlay { full(&window) } else { bar_r });
                 let _ = webview.set_bounds(page_r);
             }
             Event::UserEvent(cmd) => match cmd.as_str() {
@@ -358,9 +374,32 @@ fn main() -> wry::Result<()> {
                 }
                 "drag" => { let _ = window.drag_window(); }
                 "update" => {
+                    let proxy = check_proxy.clone();
+                    let ask = webview.evaluate_script_with_callback(
+                        "(window.__lpHasUnsaved && window.__lpHasUnsaved()) ? '1' : '0'",
+                        move |r| {
+                            let _ = proxy.send_event(if r.contains('1') { "update-unsaved" } else { "update-go" }.to_string());
+                        },
+                    );
+                    if ask.is_err() {
+                        let _ = check_proxy.send_event("update-go".to_string());
+                    }
+                }
+                "update-unsaved" => {
+                    let _ = webview.evaluate_script("window.__lpConfirmUpdate && window.__lpConfirmUpdate()");
+                }
+                "update-go" => {
                     if update::apply().is_ok() {
                         save_state(&window);
                         *flow = ControlFlow::Exit;
+                    }
+                }
+                "updated-done" => {
+                    #[cfg(any(target_os = "windows", target_os = "macos"))]
+                    {
+                        overlay = false;
+                        let (bar_r, _) = layout(&window);
+                        let _ = bar_view.set_bounds(bar_r);
                     }
                 }
                 other => {

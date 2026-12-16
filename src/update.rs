@@ -107,7 +107,7 @@ pub fn apply() -> Result<(), String> {
     }
     #[cfg(not(windows))]
     std::fs::rename(&new, &exe).map_err(|e| e.to_string())?;
-    std::process::Command::new(&exe).spawn().map_err(|e| e.to_string())?;
+    std::process::Command::new(&exe).arg("--updated").spawn().map_err(|e| e.to_string())?;
     Ok(())
 }
 
