@@ -1,10 +1,15 @@
 [package]
-name = "luaprotect-app"
+name = "luaprotect"
 version = "0.1.0"
 edition = "2021"
 description = "Native desktop app for the LuaProtect dashboard"
 license = "MIT"
 build = "build.rs"
+
+# The binary name is what the OS shows as the app name (macOS menu bar, Windows task manager).
+[[bin]]
+name = "LuaProtect"
+path = "src/main.rs"
 
 [dependencies]
 tao = "0.38"

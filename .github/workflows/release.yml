@@ -43,17 +43,17 @@ jobs:
         run: |
           cargo build --release --locked --target aarch64-apple-darwin
           cargo build --release --locked --target x86_64-apple-darwin
-          lipo -create -output luaprotect-app \
-            target/aarch64-apple-darwin/release/luaprotect-app \
-            target/x86_64-apple-darwin/release/luaprotect-app
+          lipo -create -output LuaProtect \
+            target/aarch64-apple-darwin/release/LuaProtect \
+            target/x86_64-apple-darwin/release/LuaProtect
 
       - name: Stage asset
         shell: bash
         run: |
           case "${{ runner.os }}" in
-            Windows) cp target/release/luaprotect-app.exe "${{ matrix.asset }}" ;;
-            Linux)   cp target/release/luaprotect-app "${{ matrix.asset }}" ;;
-            macOS)   cp luaprotect-app "${{ matrix.asset }}" ;;
+            Windows) cp target/release/LuaProtect.exe "${{ matrix.asset }}" ;;
+            Linux)   cp target/release/LuaProtect "${{ matrix.asset }}" ;;
+            macOS)   cp LuaProtect "${{ matrix.asset }}" ;;
           esac
 
       - uses: softprops/action-gh-release@v2

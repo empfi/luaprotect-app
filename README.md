@@ -35,7 +35,7 @@ Requires a recent stable [Rust](https://rustup.rs) toolchain.
 cargo build --release
 ```
 
-The binary is written to `target/release/luaprotect-app` (`.exe` on Windows).
+The binary is written to `target/release/LuaProtect` (`.exe` on Windows).
 
 ### Linux dependencies
 
