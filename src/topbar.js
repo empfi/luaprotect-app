@@ -23,6 +23,11 @@
     button:active{background:rgba(255,255,255,.14)}
     button:focus-visible{outline:2px solid var(--a);outline-offset:-2px}
     svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+    .upd{width:auto;height:24px;margin:8px 8px 8px 0;padding:0 11px;border-radius:12px;color:#fff;font-weight:600;font-size:11.5px;
+      background:linear-gradient(180deg,#3b82f6,#2563eb);cursor:pointer;animation:upd-in .4s cubic-bezier(.2,.8,.2,1)}
+    .upd:hover{background:linear-gradient(180deg,#60a5fa,#2563eb);color:#fff}
+    .upd[hidden]{display:none}
+    @keyframes upd-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
     .win{display:flex}
     .win button{width:46px;height:100%;border-radius:0}
     .win .close:hover{background:#e5484d;color:#fff}
@@ -35,6 +40,7 @@
     <div class="bar host" id="bar">
       <div class="brand">${mark('')}LuaProtect</div>
       <div class="drag" id="drag"></div>
+      <button class="upd" id="upd" data-a="update" hidden title="Install the update and restart"></button>
       ${MAC ? '' : `<div class="win">
         <button data-a="min" title="Minimize">${ic('<path d="M3 8h10"/>')}</button>
         <button data-a="max" title="Maximize">${ic('<rect x="3" y="3" width="10" height="10" rx="1"/>')}</button>
@@ -84,6 +90,9 @@
       if (!b) return;
       send(b.dataset.a);
     });
+    const upd = root.getElementById('upd');
+    window.__lpUpdate = (v) => { upd.textContent = 'Update to v' + v + ' · Restart'; upd.hidden = false; };
+    if (window.__lpUpd) window.__lpUpdate(window.__lpUpd);
     const drag = root.getElementById('drag');
     bar.addEventListener('mousedown', (e) => { if (e.button === 0 && (e.target === drag || e.target === bar || e.target.classList.contains('brand'))) send('drag'); });
     bar.addEventListener('dblclick', (e) => { if (e.target === drag || e.target === bar) send('max'); });

@@ -1,16 +1,36 @@
 name: Release
 
+# Every push to main builds all three platforms and publishes a GitHub release. The desktop app's
+# built-in updater picks the newest release up. Version: major.minor from Cargo.toml + the run number.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+    paths-ignore: ["**.md", "LICENSE", "scripts/**"]
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          base=$(grep -m1 '^version' Cargo.toml | sed -E 's/version *= *"([0-9]+)\.([0-9]+)\..*"/\1.\2/')
+          echo "version=${base}.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: version
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         include:
           - os: windows-latest
@@ -25,37 +45,58 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Stamp the version
+        shell: bash
+        run: perl -0pi -e 's/^version = ".*?"/version = "${{ needs.version.outputs.version }}"/m' Cargo.toml
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev
+          sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || matrix.target }}
       - uses: Swatinem/rust-cache@v2
-
       - name: Build (Windows, Linux)
         if: runner.os != 'macOS'
-        run: cargo build --release --locked
+        run: cargo build --release --target ${{ matrix.target }}
       - name: Build (macOS universal)
         if: runner.os == 'macOS'
         run: |
-          cargo build --release --locked --target aarch64-apple-darwin
-          cargo build --release --locked --target x86_64-apple-darwin
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
           lipo -create -output LuaProtect \
             target/aarch64-apple-darwin/release/LuaProtect \
             target/x86_64-apple-darwin/release/LuaProtect
-
-      - name: Stage asset
+      - name: Collect the asset
         shell: bash
         run: |
-          case "${{ runner.os }}" in
-            Windows) cp target/release/LuaProtect.exe "${{ matrix.asset }}" ;;
-            Linux)   cp target/release/LuaProtect "${{ matrix.asset }}" ;;
+          case "$RUNNER_OS" in
+            Windows) cp target/${{ matrix.target }}/release/LuaProtect.exe "${{ matrix.asset }}" ;;
+            Linux)   cp target/${{ matrix.target }}/release/LuaProtect "${{ matrix.asset }}" ;;
             macOS)   cp LuaProtect "${{ matrix.asset }}" ;;
           esac
+          if command -v sha256sum >/dev/null; then sha256sum "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"; else shasum -a 256 "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: |
+            ${{ matrix.asset }}
+            ${{ matrix.asset }}.sha256
 
+  release:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          files: ${{ matrix.asset }}
+          tag_name: v${{ needs.version.outputs.version }}
+          name: LuaProtect ${{ needs.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          make_latest: true
+          files: dist/*

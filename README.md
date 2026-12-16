@@ -40,6 +40,16 @@ and [tao](https://github.com/tauri-apps/tao), so it stays tiny and starts instan
 | `Alt` + `←` / `→` | Back / forward |
 | `F11` | Toggle fullscreen |
 
+## Updates
+
+Every push to `main` builds Windows, macOS and Linux binaries and publishes a
+[release](../../releases) (version `major.minor` from `Cargo.toml` plus the CI run number). The app checks
+for a newer release on launch and every six hours, downloads the binary for your platform, verifies its
+SHA-256 against the release's `.sha256` file and shows **Update to vX · Restart** in the topbar. Only assets
+of this repository's own releases on github.com are ever downloaded.
+
+> The updater reads the public GitHub API, so releases must be public for it to find them.
+
 ## Only the dashboard
 
 The app opens `dashboard.luaprotect.dev` and nothing else. That is fixed in the binary: no argument or

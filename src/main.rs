@@ -6,6 +6,7 @@ use tao::{
     event_loop::{ControlFlow, EventLoopBuilder},
     window::{Fullscreen, Icon, ResizeDirection, Window, WindowBuilder},
 };
+mod update;
 use std::path::PathBuf;
 use wry::{dpi::{LogicalPosition, LogicalSize as WLogicalSize}, NewWindowResponse, Rect, WebViewBuilder};
 
@@ -225,6 +226,16 @@ fn main() -> wry::Result<()> {
     let proxy = event_loop.create_proxy();
     let popup_proxy = proxy.clone();
 
+    update::cleanup();
+    let update_proxy = proxy.clone();
+    std::thread::spawn(move || loop {
+        if let Ok(Some(v)) = update::check_and_stage() {
+            let _ = update_proxy.send_event(format!("update-ready:{v}"));
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(6 * 60 * 60));
+    });
+
     let mac = cfg!(target_os = "macos");
     let mut wb = WindowBuilder::new()
         .with_title("LuaProtect")
@@ -354,8 +365,20 @@ fn main() -> wry::Result<()> {
                     window.set_fullscreen(fs);
                 }
                 "drag" => { let _ = window.drag_window(); }
+                "update" => {
+                    if update::apply().is_ok() {
+                        save_state(&window);
+                        *flow = ControlFlow::Exit;
+                    }
+                }
                 other => {
-                    if let Some(p) = other.strip_prefix("login:") {
+                    if let Some(v) = other.strip_prefix("update-ready:").filter(|v| v.len() <= 32 && v.bytes().all(|b| b.is_ascii_digit() || b == b'.')) {
+                        let js = format!("window.__lpUpd='{v}';window.__lpUpdate&&window.__lpUpdate('{v}')");
+                        #[cfg(any(target_os = "windows", target_os = "macos"))]
+                        let _ = bar_view.evaluate_script(&js);
+                        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+                        let _ = webview.evaluate_script(&js);
+                    } else if let Some(p) = other.strip_prefix("login:") {
                         pending = None;
                         if let Some((login, url)) = start_desktop_login(&loop_host, p, login_proxy.clone(), login_gen.clone()) {
                             pending = Some(login);
