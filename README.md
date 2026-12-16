@@ -48,12 +48,13 @@ sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev \
 
 ## Configuration
 
-Point the app at a different URL (for example a local dev server) with a CLI argument or an
-environment variable. The argument wins.
+Release builds always open the dashboard and cannot be pointed anywhere else. For development only,
+**debug** builds (`cargo run`) accept a different URL, such as a local dev server, as a CLI argument or
+an environment variable. The argument wins.
 
 ```sh
-luaprotect-app http://localhost:5173
-LUAPROTECT_URL=http://localhost:5173 luaprotect-app
+cargo run -- http://localhost:5173
+LUAPROTECT_URL=http://localhost:5173 cargo run
 ```
 
 Window geometry is stored in `LuaProtect/window.json` inside your OS config directory
