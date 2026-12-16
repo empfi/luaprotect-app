@@ -5,6 +5,10 @@ built with Rust, [wry](https://github.com/tauri-apps/wry) and [tao](https://gith
 It uses the system webview (WebView2 / WKWebView / WebKitGTK) and adds a custom frameless topbar
 with back/forward/reload buttons and a search pill that opens the dashboard's command palette (Ctrl/Cmd+K).
 
+## Scope
+
+The app only shows `dashboard.luaprotect.dev` (plus Cloudflare's Turnstile widget, which the login form embeds). Every other link, including other LuaProtect sites, opens in your normal browser.
+
 ## Download
 
 Grab the latest build for Windows, Linux or macOS from the

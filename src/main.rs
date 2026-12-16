@@ -17,27 +17,28 @@ const TOPBAR_JS: &str = include_str!("topbar.js");
 const PAGE_JS: &str = include_str!("page.js");
 const BAR_H: f64 = 40.0;
 
-/// Hosts that stay inside the app (login flows included). Everything else opens in the browser.
-const INTERNAL: &[&str] = &[
-    "luaprotect.dev",
-    "discord.com",
-    "github.com",
-    "whop.com",
-    "google.com",
-    "localhost",
-    "127.0.0.1",
-];
+/// The app only ever shows the dashboard. Cloudflare's Turnstile widget is the one other host
+/// allowed, because the login form embeds it as a frame and cannot work without it. Everything else opens in the
+/// normal browser.
+const DASHBOARD_HOST: &str = "dashboard.luaprotect.dev";
+const ALWAYS_ALLOWED: &[&str] = &["challenges.cloudflare.com"];
 
-fn is_internal(url: &str) -> bool {
-    let rest = match url.split_once("://") {
-        Some((scheme, rest)) if scheme == "http" || scheme == "https" => rest,
-        Some(("about" | "blob" | "data", _)) => return true,
-        _ => return url.starts_with("about:"),
-    };
+fn host_of(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    if scheme != "http" && scheme != "https" {
+        return None;
+    }
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
     let host = host.rsplit('@').next().unwrap_or("");
-    let host = host.split(':').next().unwrap_or("").to_ascii_lowercase();
-    INTERNAL.iter().any(|d| host == *d || host.ends_with(&format!(".{d}")))
+    Some(host.split(':').next().unwrap_or("").to_ascii_lowercase())
+}
+
+/// `dashboard` is the host the app was started on (the dashboard, or a dev server when a URL override is given).
+fn is_internal(url: &str, dashboard: &str) -> bool {
+    match host_of(url) {
+        Some(h) => h == dashboard || ALWAYS_ALLOWED.contains(&h.as_str()),
+        None => url.starts_with("about:") || url.starts_with("blob:") || url.starts_with("data:"),
+    }
 }
 
 fn window_icon() -> Option<Icon> {
@@ -120,6 +121,7 @@ fn main() -> wry::Result<()> {
         .nth(1)
         .or_else(|| std::env::var("LUAPROTECT_URL").ok())
         .unwrap_or_else(|| DEFAULT_URL.to_string());
+    let dashboard = host_of(&url).unwrap_or_else(|| DASHBOARD_HOST.to_string());
 
     let event_loop = EventLoopBuilder::<String>::with_user_event().build();
     let proxy = event_loop.create_proxy();
@@ -158,12 +160,14 @@ fn main() -> wry::Result<()> {
     let home = url.clone();
 
     let bar_proxy = proxy.clone();
+    let nav_host = dashboard.clone();
+    let popup_host = dashboard.clone();
     let builder = WebViewBuilder::new()
         .with_url(&url)
         .with_initialization_script(&init)
         .with_back_forward_navigation_gestures(true)
-        .with_navigation_handler(|u| {
-            if is_internal(&u) {
+        .with_navigation_handler(move |u| {
+            if is_internal(&u, &nav_host) {
                 true
             } else {
                 let _ = open::that(&u);
@@ -171,8 +175,8 @@ fn main() -> wry::Result<()> {
             }
         })
         .with_new_window_req_handler(move |u, _| {
-            if is_internal(&u) {
-                // OAuth popups load in this window instead of opening a second one.
+            if is_internal(&u, &popup_host) {
+                // Same-site popups load in this window instead of opening a second one.
                 let _ = popup_proxy.send_event(format!("goto:{u}"));
             } else {
                 let _ = open::that(&u);
