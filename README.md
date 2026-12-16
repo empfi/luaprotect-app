@@ -7,7 +7,7 @@ with back/forward/reload buttons and a search pill that opens the dashboard's co
 
 ## Scope
 
-The app only shows `dashboard.luaprotect.dev` (https only, fixed in the binary: release builds ignore any URL argument or `LUAPROTECT_URL`; only debug builds accept one for development) (plus Cloudflare's Turnstile widget, which the login form embeds). Every other link, including other LuaProtect sites, opens in your normal browser.
+The app only shows `dashboard.luaprotect.dev` (https only, fixed in the binary; no argument or environment variable changes it) (plus Cloudflare's Turnstile widget, which the login form embeds). Every other link, including other LuaProtect sites, opens in your normal browser.
 
 ## Download
 
@@ -48,14 +48,19 @@ sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev \
 
 ## Configuration
 
-Release builds always open the dashboard and cannot be pointed anywhere else. For development only,
-**debug** builds (`cargo run`) accept a different URL, such as a local dev server, as a CLI argument or
-an environment variable. The argument wins.
+There is nothing to configure: the app always opens the dashboard, and no argument or environment
+variable can point it elsewhere.
 
-```sh
-cargo run -- http://localhost:5173
-LUAPROTECT_URL=http://localhost:5173 cargo run
-```
+## Signing in
+
+Email and password sign-in happens inside the app. **Discord and Google** sign-in opens your normal
+browser, so your existing sessions are used, and then signs the app in:
+
+1. the app opens `dashboard.luaprotect.dev/desktop-login` in your browser with a one-time challenge;
+2. after you sign in (and confirm), the page hands a single-use code (valid for 60 seconds) to the
+   app on `127.0.0.1`;
+3. the app redeems the code together with its secret verifier (PKCE-style), which signs only the
+   app in.
 
 Window geometry is stored in `LuaProtect/window.json` inside your OS config directory
 (`%APPDATA%`, `~/Library/Application Support`, or `$XDG_CONFIG_HOME`/`~/.config`).

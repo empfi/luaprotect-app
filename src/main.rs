@@ -18,7 +18,7 @@ const PAGE_JS: &str = include_str!("page.js");
 const BAR_H: f64 = 40.0;
 
 /// The app only ever shows the dashboard, over https, and nothing can change that at run time:
-/// the host is fixed in the binary (no argument or environment override in release builds).
+/// the host is fixed in the binary (no argument or environment override).
 /// Cloudflare's Turnstile widget is the one other host allowed, because the login form embeds it
 /// as a frame and cannot work without it. Everything else opens in the normal browser.
 const DASHBOARD_HOST: &str = "dashboard.luaprotect.dev";
@@ -44,7 +44,7 @@ fn is_internal(url: &str, dashboard: &str) -> bool {
     }
     match host_of(url) {
         Some((secure, h)) => {
-            (h == dashboard || ALWAYS_ALLOWED.contains(&h.as_str())) && (secure || cfg!(debug_assertions))
+            (h == dashboard || ALWAYS_ALLOWED.contains(&h.as_str())) && secure
         }
         None => false,
     }
@@ -117,6 +117,91 @@ fn layout(window: &Window) -> (Rect, Rect) {
     (bar, page)
 }
 
+/// Discord and Google sign-in run in the user's normal browser (their sessions live there) and come
+/// back to the app through a one-time code on a loopback port. See routes/auth.js (/desktop/*).
+fn b64url(bytes: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+fn random_b64url(n: usize) -> String {
+    let mut buf = vec![0u8; n];
+    getrandom::fill(&mut buf).expect("system randomness unavailable");
+    b64url(&buf)
+}
+
+struct PendingLogin {
+    verifier: String,
+}
+
+/// Starts the browser sign-in: listens once on 127.0.0.1 for the browser's hand-back and returns the
+/// URL to open. The listener gives up after five minutes or when a newer sign-in replaces it.
+fn start_desktop_login(
+    host: &str,
+    provider: &str,
+    proxy: tao::event_loop::EventLoopProxy<String>,
+    generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
+) -> Option<(PendingLogin, String)> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Write};
+    use std::sync::atomic::Ordering;
+
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).ok()?;
+    listener.set_nonblocking(true).ok()?;
+    let port = listener.local_addr().ok()?.port();
+    let verifier = random_b64url(32);
+    let state = random_b64url(16);
+    let challenge = b64url(&Sha256::digest(verifier.as_bytes()));
+    let my_gen = generation.fetch_add(1, Ordering::SeqCst) + 1;
+
+    let thread_state = state.clone();
+    std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
+        while std::time::Instant::now() < deadline && generation.load(Ordering::SeqCst) == my_gen {
+            let Ok((mut stream, _)) = listener.accept() else {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                continue;
+            };
+            let _ = stream.set_nonblocking(false);
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let target = req.lines().next().and_then(|l| l.strip_prefix("GET ")).and_then(|l| l.split(' ').next()).unwrap_or("");
+            let (path, query) = target.split_once('?').unwrap_or((target, ""));
+            let get = |key: &str| query.split('&').find_map(|p| p.strip_prefix(&format!("{key}=")));
+            let code = get("code").filter(|c| !c.is_empty() && c.len() <= 128 && c.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
+            let ok = path == "/cb" && get("state") == Some(thread_state.as_str()) && code.is_some();
+            let (status, body) = if ok {
+                ("200 OK", "<!doctype html><meta charset=utf-8><title>LuaProtect</title><body style=\"margin:0;display:grid;place-items:center;height:100vh;background:#09090b;color:#f4f4f6;font:16px system-ui,sans-serif\"><p>You are signed in. You can close this tab and return to LuaProtect.</p>")
+            } else {
+                ("404 Not Found", "Not found")
+            };
+            let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n{body}", body.len());
+            let _ = stream.flush();
+            if let (true, Some(code)) = (ok, code) {
+                let _ = proxy.send_event(format!("desktop-code:{code}"));
+                return;
+            }
+        }
+    });
+
+    let provider = if provider == "google" { "google" } else { "discord" };
+    let url = format!("https://{host}/desktop-login?port={port}&state={state}&challenge={challenge}&provider={provider}");
+    Some((PendingLogin { verifier }, url))
+}
+
+/// `/api/auth/discord/login` and `/api/auth/google` on the dashboard are the sign-in buttons.
+fn oauth_provider(url: &str, dashboard: &str) -> Option<&'static str> {
+    let rest = url.strip_prefix("https://")?.strip_prefix(dashboard)?;
+    let path = rest.split(['?', '#']).next().unwrap_or("");
+    match path {
+        "/api/auth/discord/login" => Some("discord"),
+        "/api/auth/google" => Some("google"),
+        _ => None,
+    }
+}
+
 fn direction(s: &str) -> Option<ResizeDirection> {
     Some(match s {
         "n" => ResizeDirection::North,
@@ -132,14 +217,7 @@ fn direction(s: &str) -> Option<ResizeDirection> {
 }
 
 fn main() -> wry::Result<()> {
-    // Release builds always open the dashboard. Debug builds may point at a dev server with
-    // `luaprotect-app <url>` or LUAPROTECT_URL; that override does not exist in release builds.
-    #[cfg(debug_assertions)]
-    let url = std::env::args()
-        .nth(1)
-        .or_else(|| std::env::var("LUAPROTECT_URL").ok())
-        .unwrap_or_else(|| DEFAULT_URL.to_string());
-    #[cfg(not(debug_assertions))]
+    // The app always opens the dashboard; there is no URL argument or environment override.
     let url = DEFAULT_URL.to_string();
     let dashboard = host_of(&url).map(|(_, h)| h).unwrap_or_else(|| DASHBOARD_HOST.to_string());
 
@@ -181,6 +259,7 @@ fn main() -> wry::Result<()> {
 
     let bar_proxy = proxy.clone();
     let nav_host = dashboard.clone();
+    let nav_proxy = proxy.clone();
     let popup_host = dashboard.clone();
     let ipc_host = dashboard.clone();
     let loop_host = dashboard.clone();
@@ -189,6 +268,10 @@ fn main() -> wry::Result<()> {
         .with_initialization_script(&init)
         .with_back_forward_navigation_gestures(true)
         .with_navigation_handler(move |u| {
+            if let Some(p) = oauth_provider(&u, &nav_host) {
+                let _ = nav_proxy.send_event(format!("login:{p}"));
+                return false;
+            }
             if is_internal(&u, &nav_host) {
                 true
             } else {
@@ -237,6 +320,10 @@ fn main() -> wry::Result<()> {
         builder.build_gtk(vbox)?
     };
 
+    let login_gen = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let login_proxy = event_loop.create_proxy();
+    let mut pending: Option<PendingLogin> = None;
+
     event_loop.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
         match event {
@@ -271,7 +358,21 @@ fn main() -> wry::Result<()> {
                 }
                 "drag" => { let _ = window.drag_window(); }
                 other => {
-                    if let Some(a) = other.strip_prefix("auth:") {
+                    if let Some(p) = other.strip_prefix("login:") {
+                        pending = None;
+                        if let Some((login, url)) = start_desktop_login(&loop_host, p, login_proxy.clone(), login_gen.clone()) {
+                            pending = Some(login);
+                            open_external(&url);
+                        }
+                    } else if let Some(code) = other.strip_prefix("desktop-code:").filter(|c| c.len() <= 128 && c.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')) {
+                        if let Some(login) = pending.take() {
+                            let _ = webview.load_url(&format!(
+                                "https://{loop_host}/api/auth/desktop/exchange?code={code}&verifier={}",
+                                login.verifier
+                            ));
+                            window.set_focus();
+                        }
+                    } else if let Some(a) = other.strip_prefix("auth:") {
                         #[cfg(any(target_os = "windows", target_os = "macos"))]
                         let _ = bar_view.evaluate_script(&format!("window.__lpAuth&&window.__lpAuth({})", a == "1"));
                         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
@@ -288,4 +389,46 @@ fn main() -> wry::Result<()> {
             _ => {}
         }
     });
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use tao::platform::windows::EventLoopBuilderExtWindows;
+
+    fn get(port: u16, target: &str) -> String {
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(s, "GET {target} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        out
+    }
+
+    #[test]
+    fn loopback_accepts_only_the_matching_state() {
+        let el = EventLoopBuilder::<String>::with_user_event().with_any_thread(true).build();
+        let gen = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let (login, url) = start_desktop_login("dashboard.luaprotect.dev", "discord", el.create_proxy(), gen).unwrap();
+        assert!(login.verifier.len() >= 43);
+        let q = url.split_once('?').unwrap().1;
+        let val = |k: &str| q.split('&').find_map(|p| p.strip_prefix(&format!("{k}="))).unwrap().to_string();
+        let (port, state) = (val("port").parse::<u16>().unwrap(), val("state"));
+        assert_eq!(val("challenge").len(), 43);
+        assert!(get(port, "/cb?code=abc&state=wrong").starts_with("HTTP/1.1 404"));
+        assert!(get(port, "/favicon.ico").starts_with("HTTP/1.1 404"));
+        assert!(get(port, &format!("/cb?code=abc&state={state}")).starts_with("HTTP/1.1 200"));
+    }
+
+    #[test]
+    fn only_the_oauth_buttons_start_a_login() {
+        let d = "dashboard.luaprotect.dev";
+        assert_eq!(oauth_provider("https://dashboard.luaprotect.dev/api/auth/discord/login?redirect=%2F", d), Some("discord"));
+        assert_eq!(oauth_provider("https://dashboard.luaprotect.dev/api/auth/google", d), Some("google"));
+        assert_eq!(oauth_provider("https://dashboard.luaprotect.dev/api/auth/me", d), None);
+        assert_eq!(oauth_provider("https://evil.example/api/auth/google", d), None);
+        assert!(!is_internal("https://dashboard.luaprotect.dev.evil.example/", d));
+        assert!(!is_internal("http://dashboard.luaprotect.dev/", d));
+        assert!(!is_internal("data:text/html,hi", d));
+    }
 }
