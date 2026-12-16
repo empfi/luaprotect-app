@@ -7,7 +7,7 @@ with back/forward/reload buttons and a search pill that opens the dashboard's co
 
 ## Scope
 
-The app only shows `dashboard.luaprotect.dev` (plus Cloudflare's Turnstile widget, which the login form embeds). Every other link, including other LuaProtect sites, opens in your normal browser.
+The app only shows `dashboard.luaprotect.dev` (https only, fixed in the binary: release builds ignore any URL argument or `LUAPROTECT_URL`; only debug builds accept one for development) (plus Cloudflare's Turnstile widget, which the login form embeds). Every other link, including other LuaProtect sites, opens in your normal browser.
 
 ## Download
 

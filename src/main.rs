@@ -17,27 +17,43 @@ const TOPBAR_JS: &str = include_str!("topbar.js");
 const PAGE_JS: &str = include_str!("page.js");
 const BAR_H: f64 = 40.0;
 
-/// The app only ever shows the dashboard. Cloudflare's Turnstile widget is the one other host
-/// allowed, because the login form embeds it as a frame and cannot work without it. Everything else opens in the
-/// normal browser.
+/// The app only ever shows the dashboard, over https, and nothing can change that at run time:
+/// the host is fixed in the binary (no argument or environment override in release builds).
+/// Cloudflare's Turnstile widget is the one other host allowed, because the login form embeds it
+/// as a frame and cannot work without it. Everything else opens in the normal browser.
 const DASHBOARD_HOST: &str = "dashboard.luaprotect.dev";
 const ALWAYS_ALLOWED: &[&str] = &["challenges.cloudflare.com"];
 
-fn host_of(url: &str) -> Option<String> {
+fn host_of(url: &str) -> Option<(bool, String)> {
     let (scheme, rest) = url.split_once("://")?;
-    if scheme != "http" && scheme != "https" {
-        return None;
-    }
+    let secure = match scheme {
+        "https" => true,
+        "http" => false,
+        _ => return None,
+    };
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
     let host = host.rsplit('@').next().unwrap_or("");
-    Some(host.split(':').next().unwrap_or("").to_ascii_lowercase())
+    Some((secure, host.split(':').next().unwrap_or("").to_ascii_lowercase()))
 }
 
-/// `dashboard` is the host the app was started on (the dashboard, or a dev server when a URL override is given).
+/// `dashboard` is the one host the window may show. Only `about:blank` and https pages on an
+/// allowed host pass: no data:, blob:, file: or other schemes.
 fn is_internal(url: &str, dashboard: &str) -> bool {
+    if url == "about:blank" {
+        return true;
+    }
     match host_of(url) {
-        Some(h) => h == dashboard || ALWAYS_ALLOWED.contains(&h.as_str()),
-        None => url.starts_with("about:") || url.starts_with("blob:") || url.starts_with("data:"),
+        Some((secure, h)) => {
+            (h == dashboard || ALWAYS_ALLOWED.contains(&h.as_str())) && (secure || cfg!(debug_assertions))
+        }
+        None => false,
+    }
+}
+
+/// Hand a link to the system browser. Only web links, never file paths or other schemes.
+fn open_external(url: &str) {
+    if url.starts_with("https://") || url.starts_with("http://") {
+        let _ = open::that(url);
     }
 }
 
@@ -116,12 +132,16 @@ fn direction(s: &str) -> Option<ResizeDirection> {
 }
 
 fn main() -> wry::Result<()> {
-    // `luaprotect-app [url]` or LUAPROTECT_URL, handy for pointing at a dev server.
+    // Release builds always open the dashboard. Debug builds may point at a dev server with
+    // `luaprotect-app <url>` or LUAPROTECT_URL; that override does not exist in release builds.
+    #[cfg(debug_assertions)]
     let url = std::env::args()
         .nth(1)
         .or_else(|| std::env::var("LUAPROTECT_URL").ok())
         .unwrap_or_else(|| DEFAULT_URL.to_string());
-    let dashboard = host_of(&url).unwrap_or_else(|| DASHBOARD_HOST.to_string());
+    #[cfg(not(debug_assertions))]
+    let url = DEFAULT_URL.to_string();
+    let dashboard = host_of(&url).map(|(_, h)| h).unwrap_or_else(|| DASHBOARD_HOST.to_string());
 
     let event_loop = EventLoopBuilder::<String>::with_user_event().build();
     let proxy = event_loop.create_proxy();
@@ -162,6 +182,8 @@ fn main() -> wry::Result<()> {
     let bar_proxy = proxy.clone();
     let nav_host = dashboard.clone();
     let popup_host = dashboard.clone();
+    let ipc_host = dashboard.clone();
+    let loop_host = dashboard.clone();
     let builder = WebViewBuilder::new()
         .with_url(&url)
         .with_initialization_script(&init)
@@ -170,7 +192,7 @@ fn main() -> wry::Result<()> {
             if is_internal(&u, &nav_host) {
                 true
             } else {
-                let _ = open::that(&u);
+                open_external(&u);
                 false
             }
         })
@@ -179,12 +201,15 @@ fn main() -> wry::Result<()> {
                 // Same-site popups load in this window instead of opening a second one.
                 let _ = popup_proxy.send_event(format!("goto:{u}"));
             } else {
-                let _ = open::that(&u);
+                open_external(&u);
             }
             NewWindowResponse::Deny
         })
         .with_ipc_handler(move |req| {
-            let _ = proxy.send_event(req.body().to_string());
+            // Only the dashboard itself may drive the window.
+            if host_of(&req.uri().to_string()).is_some_and(|(_, h)| h == ipc_host) {
+                let _ = proxy.send_event(req.body().to_string());
+            }
         });
 
     // Windows/macOS: the topbar is its own webview and the page gets the area below it, so the
@@ -252,7 +277,9 @@ fn main() -> wry::Result<()> {
                         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
                         let _ = a;
                     } else if let Some(u) = other.strip_prefix("goto:") {
-                        let _ = webview.load_url(u);
+                        if is_internal(u, &loop_host) {
+                            let _ = webview.load_url(u);
+                        }
                     } else if let Some(d) = other.strip_prefix("resize:").and_then(direction) {
                         let _ = window.drag_resize_window(d);
                     }
