@@ -21,10 +21,8 @@ const PAGE_JS: &str = include_str!("page.js");
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 const BAR_H: f64 = 40.0;
 
-/// The app only ever shows the dashboard, over https, and nothing can change that at run time:
-/// the host is fixed in the binary (no argument or environment override).
-/// Cloudflare's Turnstile widget is the one other host allowed, because the login form embeds it
-/// as a frame and cannot work without it. Everything else opens in the normal browser.
+/// The window only ever shows the dashboard (fixed in the binary) plus Cloudflare's Turnstile,
+/// which the login form embeds. Everything else opens in the normal browser.
 const DASHBOARD_HOST: &str = "dashboard.luaprotect.dev";
 const ALWAYS_ALLOWED: &[&str] = &["challenges.cloudflare.com"];
 
@@ -40,8 +38,7 @@ fn host_of(url: &str) -> Option<(bool, String)> {
     Some((secure, host.split(':').next().unwrap_or("").to_ascii_lowercase()))
 }
 
-/// `dashboard` is the one host the window may show. Only `about:blank` and https pages on an
-/// allowed host pass: no data:, blob:, file: or other schemes.
+/// Only `about:blank` and https pages on an allowed host may load.
 fn is_internal(url: &str, dashboard: &str) -> bool {
     if url == "about:blank" {
         return true;
@@ -54,7 +51,7 @@ fn is_internal(url: &str, dashboard: &str) -> bool {
     }
 }
 
-/// Hand a link to the system browser. Only web links, never file paths or other schemes.
+/// Only web links are handed to the system browser.
 fn open_external(url: &str) {
     if url.starts_with("https://") || url.starts_with("http://") {
         let _ = open::that(url);
@@ -71,7 +68,6 @@ fn window_icon() -> Option<Icon> {
     Icon::from_rgba(buf, info.width, info.height).ok()
 }
 
-/// Window geometry persisted as `{"x":..,"y":..,"w":..,"h":..}` in the OS config dir.
 fn state_path() -> Option<PathBuf> {
     let base = if cfg!(windows) {
         std::env::var_os("APPDATA").map(PathBuf::from)
@@ -121,8 +117,7 @@ fn layout(window: &Window) -> (Rect, Rect) {
     (bar, page)
 }
 
-/// Discord and Google sign-in run in the user's normal browser (their sessions live there) and come
-/// back to the app through a one-time code on a loopback port. See routes/auth.js (/desktop/*).
+/// Discord and Google sign-in run in the normal browser and return through a one-time code on a loopback port.
 fn b64url(bytes: &[u8]) -> String {
     use base64::Engine;
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
@@ -138,8 +133,7 @@ struct PendingLogin {
     verifier: String,
 }
 
-/// Starts the browser sign-in: listens once on 127.0.0.1 for the browser's hand-back and returns the
-/// URL to open. The listener gives up after five minutes or when a newer sign-in replaces it.
+/// Starts the browser sign-in and returns the URL to open. The listener expires after five minutes.
 fn start_desktop_login(
     host: &str,
     provider: &str,
@@ -195,7 +189,6 @@ fn start_desktop_login(
     Some((PendingLogin { verifier }, url))
 }
 
-/// `/api/auth/discord/login` and `/api/auth/google` on the dashboard are the sign-in buttons.
 fn oauth_provider(url: &str, dashboard: &str) -> Option<&'static str> {
     let rest = url.strip_prefix("https://")?.strip_prefix(dashboard)?;
     let path = rest.split(['?', '#']).next().unwrap_or("");
@@ -221,7 +214,6 @@ fn direction(s: &str) -> Option<ResizeDirection> {
 }
 
 fn main() -> wry::Result<()> {
-    // The app always opens the dashboard; there is no URL argument or environment override.
     let url = DEFAULT_URL.to_string();
     let dashboard = host_of(&url).map(|(_, h)| h).unwrap_or_else(|| DASHBOARD_HOST.to_string());
 
@@ -296,7 +288,6 @@ fn main() -> wry::Result<()> {
         })
         .with_new_window_req_handler(move |u, _| {
             if is_internal(&u, &popup_host) {
-                // Same-site popups load in this window instead of opening a second one.
                 let _ = popup_proxy.send_event(format!("goto:{u}"));
             } else {
                 open_external(&u);
@@ -304,14 +295,12 @@ fn main() -> wry::Result<()> {
             NewWindowResponse::Deny
         })
         .with_ipc_handler(move |req| {
-            // Only the dashboard itself may drive the window.
             if host_of(&req.uri().to_string()).is_some_and(|(_, h)| h == ipc_host) {
                 let _ = proxy.send_event(req.body().to_string());
             }
         });
 
-    // Windows/macOS: the topbar is its own webview and the page gets the area below it, so the
-    // page's 100vh is the real visible height. Linux injects the bar into the page instead.
+    // Windows/macOS: the topbar is its own webview above the page. Linux injects it into the page.
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     let (webview, bar_view) = {
         let (bar_r, page_r) = layout(&window);

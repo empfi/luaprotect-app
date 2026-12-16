@@ -6,7 +6,6 @@ description = "Native desktop app for the LuaProtect dashboard"
 license-file = "LICENSE"
 build = "build.rs"
 
-# The binary name is what the OS shows as the app name (macOS menu bar, Windows task manager).
 [[bin]]
 name = "LuaProtect"
 path = "src/main.rs"

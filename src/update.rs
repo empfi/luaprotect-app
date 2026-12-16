@@ -1,10 +1,5 @@
-//! Self-update from GitHub releases.
-//!
-//! On launch (and every few hours) the app asks GitHub for the latest release of this repository. If it
-//! is newer than the running version, the binary for this platform is downloaded next to the running
-//! one, checked against the release's `.sha256` file and kept as `<exe>.new`. The topbar then offers
-//! "Restart to update", which swaps the files and starts the new version.
-//! Only assets of this repository's own releases on github.com are ever downloaded.
+//! Self-update from this repository's GitHub releases. The binary is checksum-verified, kept as
+//! `<exe>.new`, and swapped in when the user clicks "Restart" in the topbar.
 
 use sha2::{Digest, Sha256};
 use std::io::Read;
@@ -28,7 +23,6 @@ fn parse(v: &str) -> Option<(u32, u32, u32)> {
     Some((n(it.next())?, n(it.next())?, n(it.next())?))
 }
 
-/// Is `latest` a higher version than `current`? Unparseable versions never update.
 pub fn is_newer(latest: &str, current: &str) -> bool {
     matches!((parse(latest), parse(current)), (Some(l), Some(c)) if l > c)
 }
@@ -44,7 +38,6 @@ fn sibling(suffix: &str) -> Option<PathBuf> {
     Some(e.with_file_name(name))
 }
 
-/// Remove the leftovers of a finished update (Windows cannot delete a running exe, so it is renamed first).
 pub fn cleanup() {
     if let Some(p) = sibling(".old") {
         let _ = std::fs::remove_file(p);
@@ -68,7 +61,6 @@ fn asset_url(release: &serde_json::Value, name: &str) -> Option<String> {
     })
 }
 
-/// Look for a newer release; when there is one, download and verify it. Returns its version.
 pub fn check_and_stage() -> Result<Option<String>, String> {
     let release: serde_json::Value = get(&format!("https://api.github.com/repos/{REPO}/releases/latest"))?
         .into_json()
@@ -100,7 +92,6 @@ pub fn check_and_stage() -> Result<Option<String>, String> {
     Ok(Some(version))
 }
 
-/// Swap in the downloaded binary and start it. The caller then quits.
 pub fn apply() -> Result<(), String> {
     let exe = exe().ok_or("no exe path")?;
     let new = sibling(".new").filter(|p| p.exists()).ok_or("no update downloaded")?;

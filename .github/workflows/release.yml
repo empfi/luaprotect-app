@@ -1,7 +1,6 @@
 name: Release
 
-# Every push to main builds all three platforms and publishes a GitHub release. The desktop app's
-# built-in updater picks the newest release up. Version: major.minor from Cargo.toml + the run number.
+# Every push to main builds all platforms and publishes a release (version: major.minor + run number).
 on:
   push:
     branches: [main]
