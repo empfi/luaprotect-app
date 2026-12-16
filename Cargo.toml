@@ -3,7 +3,7 @@ name = "luaprotect"
 version = "0.1.0"
 edition = "2021"
 description = "Native desktop app for the LuaProtect dashboard"
-license = "MIT"
+license-file = "LICENSE"
 build = "build.rs"
 
 # The binary name is what the OS shows as the app name (macOS menu bar, Windows task manager).
