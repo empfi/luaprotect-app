@@ -88,7 +88,7 @@
       send(b.dataset.a);
     });
     const upd = root.getElementById('upd');
-    window.__lpUpdate = (v) => { upd.textContent = 'Update to v' + v + ' · Restart'; upd.hidden = false; };
+    window.__lpUpdate = (v) => { upd.textContent = 'Restart to update to v' + v; upd.hidden = false; };
     if (window.__lpUpd) window.__lpUpdate(window.__lpUpd);
     const drag = root.getElementById('drag');
     bar.addEventListener('mousedown', (e) => { if (e.button === 0 && (e.target === drag || e.target === bar || e.target.classList.contains('brand'))) send('drag'); });

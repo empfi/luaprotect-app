@@ -11,12 +11,12 @@
 
 <p align="center">
   The native desktop app for the <a href="https://dashboard.luaprotect.dev">LuaProtect dashboard</a>.<br>
-  Windows · macOS · Linux. Small, fast, written in Rust.
+  Windows, macOS and Linux. Small, fast, written in Rust.
 </p>
 
 <p align="center">
-  <a href="../../releases"><b>Download</b></a> ·
-  <a href="https://dashboard.luaprotect.dev">Dashboard</a> ·
+  <a href="../../releases"><b>Download</b></a> |
+  <a href="https://dashboard.luaprotect.dev">Dashboard</a> |
   <a href="https://luaprotect.dev">Website</a>
 </p>
 
@@ -45,7 +45,7 @@ and [tao](https://github.com/tauri-apps/tao), so it stays tiny and starts instan
 Every push to `main` builds Windows, macOS and Linux binaries and publishes a
 [release](../../releases) (version `major.minor` from `Cargo.toml` plus the CI run number). The app checks
 for a newer release on launch and every six hours, downloads the binary for your platform, verifies its
-SHA-256 against the release's `.sha256` file and shows **Update to vX · Restart** in the topbar. Only assets
+SHA-256 against the release's `.sha256` file and shows **Restart to update to vX** in the topbar. Only assets
 of this repository's own releases on github.com are ever downloaded.
 
 > The updater reads the public GitHub API, so releases must be public for it to find them.
