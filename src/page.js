@@ -24,15 +24,4 @@
     else if (e.key === 'F11') f = () => send('fullscreen');
     if (f) { e.preventDefault(); e.stopPropagation(); f(); }
   }, true);
-
-  // Tell the topbar whether a user is signed in (it shows the search pill only then).
-  let last = null;
-  const report = () => {
-    let a = false;
-    try { a = !!localStorage.getItem('luaprotect_user'); } catch (_) {}
-    a = a && !/^\/(login|register|forgot|reset)/.test(location.pathname);
-    if (a !== last) { last = a; send('auth:' + (a ? 1 : 0)); }
-  };
-  report();
-  setInterval(report, 1000);
 })();

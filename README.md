@@ -3,7 +3,7 @@
 A small native desktop wrapper for the [LuaProtect dashboard](https://dashboard.luaprotect.dev),
 built with Rust, [wry](https://github.com/tauri-apps/wry) and [tao](https://github.com/tauri-apps/tao).
 It uses the system webview (WebView2 / WKWebView / WebKitGTK) and adds a custom frameless topbar
-with back/forward/reload buttons and a search pill that opens the dashboard's command palette (Ctrl/Cmd+K).
+with window controls (the dashboard has its own search).
 
 ## Scope
 

@@ -338,10 +338,6 @@ fn main() -> wry::Result<()> {
                 let _ = webview.set_bounds(page_r);
             }
             Event::UserEvent(cmd) => match cmd.as_str() {
-                "search" => {
-                    let js = "(()=>{const m=/Mac/i.test(navigator.platform);const i={key:'k',code:'KeyK',keyCode:75,which:75,ctrlKey:!m,metaKey:m,bubbles:true,cancelable:true};(document.activeElement||document.body).dispatchEvent(new KeyboardEvent('keydown',i))})()";
-                    let _ = webview.evaluate_script(js);
-                }
                 "back" => { let _ = webview.evaluate_script("history.back()"); }
                 "forward" => { let _ = webview.evaluate_script("history.forward()"); }
                 "reload" => { let _ = webview.evaluate_script("location.reload()"); }
@@ -372,11 +368,6 @@ fn main() -> wry::Result<()> {
                             ));
                             window.set_focus();
                         }
-                    } else if let Some(a) = other.strip_prefix("auth:") {
-                        #[cfg(any(target_os = "windows", target_os = "macos"))]
-                        let _ = bar_view.evaluate_script(&format!("window.__lpAuth&&window.__lpAuth({})", a == "1"));
-                        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-                        let _ = a;
                     } else if let Some(u) = other.strip_prefix("goto:") {
                         if is_internal(u, &loop_host) {
                             let _ = webview.load_url(u);
