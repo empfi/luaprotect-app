@@ -389,6 +389,7 @@ fn main() -> wry::Result<()> {
     let login_gen = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
     let login_proxy = event_loop.create_proxy();
     let mut pending: Option<PendingLogin> = None;
+    let mut next_sync_focus = std::time::Instant::now();
 
     event_loop.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
@@ -407,6 +408,15 @@ fn main() -> wry::Result<()> {
                 for url in urls { links::open(url.as_str(), &window, &webview); }
             }
             Event::UserEvent(cmd) => match cmd.as_str() {
+                "sync-focus" => {
+                    let now = std::time::Instant::now();
+                    if now >= next_sync_focus {
+                        next_sync_focus = now + std::time::Duration::from_secs(8);
+                        window.set_minimized(false);
+                        window.set_focus();
+                        let _ = webview.focus();
+                    }
+                }
                 "open-sync" => {
                     let _ = webview.evaluate_script("window.dispatchEvent(new Event('lp-open-sync'))");
                 }
