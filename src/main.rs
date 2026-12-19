@@ -8,6 +8,7 @@ use tao::{
 };
 mod update;
 mod links;
+mod sync;
 use std::path::PathBuf;
 use wry::{NewWindowResponse, WebViewBuilder};
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -231,16 +232,21 @@ fn main() -> wry::Result<()> {
     let event_loop = EventLoopBuilder::<String>::with_user_event().build();
     let proxy = event_loop.create_proxy();
     links::listen(proxy.clone());
+    let (sync_tx, sync_rx) = sync::worker(proxy.clone());
     let popup_proxy = proxy.clone();
 
     update::cleanup();
     let update_proxy = proxy.clone();
-    std::thread::spawn(move || loop {
-        if let Ok(Some(v)) = update::check_and_stage() {
-            let _ = update_proxy.send_event(format!("update-ready:{v}"));
-            break;
+    std::thread::spawn(move || {
+        let mut check = update::UpdateCheck::default();
+        loop {
+            let result = check.run();
+            if let Ok(Some(v)) = result {
+                let _ = update_proxy.send_event(format!("update-ready:{v}"));
+                break;
+            }
+            std::thread::sleep(check.delay(result.is_err()));
         }
-        std::thread::sleep(std::time::Duration::from_secs(6 * 60 * 60));
     });
 
     let mac = cfg!(target_os = "macos");
@@ -266,16 +272,33 @@ fn main() -> wry::Result<()> {
     let window = wb.build(&event_loop).expect("failed to create window");
 
     let split = cfg!(any(target_os = "windows", target_os = "macos"));
-    let updated = std::env::args().any(|a| a == "--updated");
+    let previous = state_path().and_then(|path| {
+        let file = path.with_file_name("installed-version");
+        let previous = std::fs::read_to_string(&file).ok();
+        if previous.as_deref() != Some(update::VERSION) {
+            let _ = std::fs::create_dir_all(file.parent()?);
+            let _ = std::fs::write(file, update::VERSION);
+        }
+        previous
+    });
+    let updated = previous.as_deref().map_or_else(
+        || std::env::args().any(|a| a == "--updated"),
+        |version| update::is_newer(update::VERSION, version),
+    );
+    let notes: Vec<_> = include_str!("../release-notes.txt").lines()
+        .map(str::trim).filter(|line| !line.is_empty()).take(3)
+        .map(|line| line.chars().take(140).collect::<String>()).collect();
     let flag = |b: bool| if b { "true" } else { "false" };
     let bar_js = TOPBAR_JS
         .replace("__LP_MAC__", flag(mac))
         .replace("__LP_SPLIT__", flag(split))
         .replace("__LP_VER__", env!("CARGO_PKG_VERSION"))
         .replace("__LP_UPDATED__", &if updated { format!("'{}'", update::VERSION) } else { "''".to_string() })
-        .replace("__LP_HOME__", &format!("{url:?}"));
+        .replace("__LP_HOME__", &format!("{url:?}"))
+        .replace("__LP_NOTES__", &serde_json::json!(notes).to_string());
     let page_js = PAGE_JS.replace("__LP_MAC__", flag(mac)).replace("__LP_VER__", env!("CARGO_PKG_VERSION"));
     let init = if split { page_js } else { bar_js.clone() };
+    let init = format!("{init}\n;if(window===top && location.origin==='{}') window.__lpLocalSync=1;", DEFAULT_URL);
     let home = url.clone();
 
     let bar_proxy = proxy.clone();
@@ -309,6 +332,12 @@ fn main() -> wry::Result<()> {
             NewWindowResponse::Deny
         })
         .with_ipc_handler(move |req| {
+            if let Some(payload) = req.body().strip_prefix("local-sync:") {
+                if req.uri().scheme_str() == Some("https") && req.uri().authority().map(|a| a.as_str()) == Some(DASHBOARD_HOST) {
+                    let _ = sync_tx.try_send(payload.to_owned());
+                }
+                return;
+            }
             if host_of(&req.uri().to_string()).is_some_and(|(_, h)| h == ipc_host) {
                 let _ = proxy.send_event(req.body().to_string());
             }
@@ -368,10 +397,29 @@ fn main() -> wry::Result<()> {
                 for url in urls { links::open(url.as_str(), &window, &webview); }
             }
             Event::UserEvent(cmd) => match cmd.as_str() {
+                "open-sync" => {
+                    let _ = webview.evaluate_script("window.dispatchEvent(new Event('lp-open-sync'))");
+                }
+                "sync-idle" | "sync-active" | "sync-attention" | "sync-hide" => {
+                    let js = format!("window.__lpSyncStatus?.('{}')", &cmd[5..]);
+                    #[cfg(any(target_os = "windows", target_os = "macos"))]
+                    let _ = bar_view.evaluate_script(&js);
+                    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+                    let _ = webview.evaluate_script(&js);
+                }
+                "sync-change" => {
+                    let _ = webview.evaluate_script("window.dispatchEvent(new Event('lp-sync-change'))");
+                }
+                "sync-reply" => {
+                    if let Ok(reply) = sync_rx.try_recv() {
+                        let _ = webview.evaluate_script(&format!("if(location.origin==='{}') window.__lpSyncReply?.({});",DEFAULT_URL,reply));
+                    }
+                }
                 link if link.starts_with("luaprotect://") => links::open(link, &window, &webview),
-                "build-ok" | "build-error" | "inbox-new" | "support-reply" => {
+                "build-ok" | "build-error" | "inbox-new" | "support-reply" | "sync-alert" => {
                     let body = match cmd.as_str() {
                         "build-ok" => "Script build completed.",
+                        "sync-alert" => "Local Sync needs attention.",
                         "inbox-new" => "New message in your inbox.",
                         "support-reply" => "Support replied to your ticket.",
                         _ => "Script build failed. Open LuaProtect for details.",

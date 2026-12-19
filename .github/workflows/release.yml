@@ -44,6 +44,16 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Prepare in-app release notes
+        shell: bash
+        run: |
+          previous=$(git describe --tags --match 'v[0-9]*' --abbrev=0 HEAD^ 2>/dev/null || true)
+          if [[ -n "$previous" ]] && git diff --quiet "$previous" HEAD -- release-notes.txt; then
+            git log --no-merges -3 --format=%s "$previous"..HEAD > release-notes.txt
+          fi
+          if [[ ! -s release-notes.txt ]]; then git log -1 --format=%s > release-notes.txt; fi
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |

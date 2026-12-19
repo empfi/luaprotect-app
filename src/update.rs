@@ -3,6 +3,7 @@
 
 use sha2::{Digest, Sha256};
 use std::io::Read;
+use std::time::Duration;
 use std::path::PathBuf;
 
 const REPO: &str = "empfi/luaprotect-app";
@@ -61,10 +62,44 @@ fn asset_url(release: &serde_json::Value, name: &str) -> Option<String> {
     })
 }
 
-pub fn check_and_stage() -> Result<Option<String>, String> {
-    let release: serde_json::Value = get(&format!("https://api.github.com/repos/{REPO}/releases/latest"))?
-        .into_json()
-        .map_err(|e| e.to_string())?;
+#[derive(Default)]
+pub struct UpdateCheck {
+    etag: Option<String>,
+    failures: u32,
+}
+
+impl UpdateCheck {
+    pub fn run(&mut self) -> Result<Option<String>, String> {
+        self.fetch(&format!("https://api.github.com/repos/{REPO}/releases/latest"))
+    }
+
+    fn fetch(&mut self, url: &str) -> Result<Option<String>, String> {
+        let mut request = ureq::get(url)
+            .set("User-Agent", "LuaProtect-Desktop")
+            .set("Accept", "application/vnd.github+json")
+            .timeout(Duration::from_secs(15));
+        if let Some(tag) = &self.etag {
+            request = request.set("If-None-Match", tag);
+        }
+        let response = request.call().map_err(|e| e.to_string())?;
+        if response.status() == 304 {
+            return Ok(None);
+        }
+        let etag = response.header("ETag").map(str::to_owned);
+        let release = response.into_json().map_err(|e| e.to_string())?;
+        // Never cache a failed staging attempt: a 304 would prevent retrying it.
+        let result = stage(release)?;
+        self.etag = etag;
+        Ok(result)
+    }
+
+    pub fn delay(&mut self, failed: bool) -> Duration {
+        self.failures = if failed { (self.failures + 1).min(4) } else { 0 };
+        Duration::from_secs((300u64 << self.failures).min(3600))
+    }
+}
+
+fn stage(release: serde_json::Value) -> Result<Option<String>, String> {
     let tag = release["tag_name"].as_str().ok_or("no tag")?;
     let version = tag.trim_start_matches('v').to_string();
     if !is_newer(&version, VERSION) {
@@ -114,6 +149,43 @@ pub fn apply() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn background_schedule_recovers_after_errors() {
+        let mut check = UpdateCheck::default();
+        for (error, minutes) in [(false, 5), (true, 10), (true, 20), (true, 40), (true, 60), (true, 60), (false, 5)] {
+            assert_eq!(check.delay(error), Duration::from_secs(minutes * 60));
+        }
+    }
+
+    #[test]
+    fn conditional_check_retries_incomplete_releases() {
+        use std::{io::Write, net::TcpListener};
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/latest", server.local_addr().unwrap());
+        let thread = std::thread::spawn(move || {
+            for (status, body, cached) in [
+                ("200 OK", r#"{"tag_name":"v999.0.0"}"#, false),
+                ("200 OK", r#"{"tag_name":"v0.0.0"}"#, false),
+                ("304 Not Modified", "", true),
+            ] {
+                let (mut client, _) = server.accept().unwrap();
+                let mut reader = std::io::BufReader::new(&client);
+                let mut headers = String::new();
+                use std::io::BufRead;
+                while !headers.ends_with("\r\n\r\n") {
+                    assert!(reader.read_line(&mut headers).unwrap() > 0);
+                }
+                assert_eq!(headers.to_ascii_lowercase().contains("if-none-match: \"test\""), cached);
+                write!(client,"HTTP/1.1 {status}\r\nETag: \"test\"\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
+            }
+        });
+        let mut check = UpdateCheck::default();
+        assert!(check.fetch(&url).is_err());
+        assert_eq!(check.fetch(&url).unwrap(), None);
+        assert_eq!(check.fetch(&url).unwrap(), None);
+        thread.join().unwrap();
+    }
 
     #[test]
     fn newer_versions_win() {

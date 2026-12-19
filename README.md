@@ -55,9 +55,17 @@ and [tao](https://github.com/tauri-apps/tao), so it stays tiny and starts instan
 
 Every push to `main` builds Windows, macOS and Linux binaries and publishes a
 [release](../../releases) (version `major.minor` from `Cargo.toml` plus the CI run number). The app checks
-for a newer release on launch and every six hours, downloads the binary for your platform, verifies its
+for a newer release on launch and every five minutes, downloads the binary for your platform, verifies its
 SHA-256 against the release's `.sha256` file and shows **Restart to update to vX** in the topbar. Only assets
 of this repository's own releases on github.com are ever downloaded.
+
+Checks use the last release ETag to avoid downloading unchanged metadata. On errors, retries
+back off to at most an hour. Polling stops once an update is staged.
+
+After restart, the app shows a short change list until dismissed with Continue, Enter or Escape.
+For a release, edit `release-notes.txt` with up to three plain-text highlights, one per line.
+If unchanged since the previous tag, CI bundles up to three recent commit titles instead.
+The notes are built into the app and work offline.
 
 > The updater reads the public GitHub API, so releases must be public for it to find them.
 
