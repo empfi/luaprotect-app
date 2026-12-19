@@ -229,6 +229,26 @@ fn direction(s: &str) -> Option<ResizeDirection> {
     })
 }
 
+fn notification(event: &str) -> notify_rust::Notification {
+    let (title, message) = match event {
+        "build-ok" => ("Script build complete", "Your protected script is ready."),
+        "build-error" => ("Script build failed", "Open the script editor to review the error."),
+        "inbox-new" => ("New inbox message", "Open your LuaProtect inbox to read it."),
+        "support-reply" => ("Support replied to your ticket", "Open your ticket to read the reply."),
+        "sync-alert" => ("Local Sync needs attention", "Open Local Sync to review the pending action."),
+        _ => ("LuaProtect update", "Open LuaProtect for details."),
+    };
+    let mut toast = notify_rust::Notification::new();
+    toast.appname("LuaProtect").summary(title);
+    // notify-rust maps subtitle to Windows text1 and body to text2.
+    // Compact banners can omit text2, especially when text1 is empty.
+    #[cfg(windows)]
+    toast.app_id("dev.luaprotect.desktop").subtitle(message);
+    #[cfg(not(windows))]
+    toast.body(message);
+    toast
+}
+
 fn main() -> wry::Result<()> {
     if let Some(link) = std::env::args().nth(1).filter(|s| s.starts_with("luaprotect://")) {
         links::forward(&link);
@@ -437,18 +457,10 @@ fn main() -> wry::Result<()> {
                 }
                 link if link.starts_with("luaprotect://") => links::open(link, &window, &webview),
                 "build-ok" | "build-error" | "inbox-new" | "support-reply" | "sync-alert" => {
-                    let body = match cmd.as_str() {
-                        "build-ok" => "Script build completed.",
-                        "sync-alert" => "Local Sync needs attention.",
-                        "inbox-new" => "New message in your inbox.",
-                        "support-reply" => "Support replied to your ticket.",
-                        _ => "Script build failed. Open LuaProtect for details.",
-                    };
                     std::thread::spawn(move || {
-                        let mut toast = notify_rust::Notification::new();
-                        #[cfg(windows)]
-                        toast.app_id("dev.luaprotect.desktop");
-                        let _ = toast.summary("LuaProtect").body(body).show();
+                        if let Err(error) = notification(&cmd).show() {
+                            eprintln!("Could not show desktop notification: {error}");
+                        }
                     });
                 }
                 "back" => { let _ = webview.evaluate_script("history.back()"); }
@@ -543,6 +555,19 @@ mod tests {
         let mut out = String::new();
         s.read_to_string(&mut out).unwrap();
         out
+    }
+
+    #[test]
+    fn compact_notifications_show_the_event_and_first_message_line() {
+        for event in ["build-ok", "build-error", "inbox-new", "support-reply", "sync-alert"] {
+            let toast = super::notification(event);
+            assert!(!toast.summary.trim().is_empty());
+            assert_ne!(toast.summary, "LuaProtect");
+            #[cfg(windows)]
+            assert!(!toast.subtitle.as_deref().unwrap_or_default().trim().is_empty());
+            #[cfg(not(windows))]
+            assert!(!toast.body.trim().is_empty());
+        }
     }
 
     #[test]
