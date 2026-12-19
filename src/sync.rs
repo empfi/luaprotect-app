@@ -13,6 +13,18 @@ use tao::event_loop::EventLoopProxy;
 const MAX: u64 = 5 * 1024 * 1024;
 type Result<T> = std::result::Result<T, &'static str>;
 
+const SOURCE_EXTENSIONS: &[&str] = &["lua", "luau", "txt"];
+
+fn supported_source(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            SOURCE_EXTENSIONS
+                .iter()
+                .any(|allowed| ext.eq_ignore_ascii_case(allowed))
+        })
+}
+
 #[derive(Serialize, Deserialize)]
 struct Link {
     path: PathBuf,
@@ -160,21 +172,14 @@ fn handle(req: &Value, monitor: &mut Monitor, proxy: &EventLoopProxy<String>) ->
     if op == "pick" {
         let Some(path) = rfd::FileDialog::new()
             .set_title("Connect Lua source to LuaProtect")
-            .add_filter("Lua source", &["lua", "luau"])
+            .add_filter("Lua source", SOURCE_EXTENSIONS)
             .pick_file()
         else {
             return Ok(Value::Null);
         };
         let path = path.canonicalize().map_err(|_| "Cannot open file")?;
-        if !matches!(
-            path.extension()
-                .and_then(|s| s.to_str())
-                .unwrap_or("")
-                .to_ascii_lowercase()
-                .as_str(),
-            "lua" | "luau"
-        ) {
-            return Err("Choose a .lua or .luau file");
+        if !supported_source(&path) {
+            return Err("Choose a .lua, .luau or .txt file");
         }
         read(&path)?;
         if links.iter().any(|(other, l)| other != id && l.path == path) {
@@ -273,6 +278,16 @@ fn files() {
     assert_eq!(read(&path).unwrap(), "print(2)");
     save(&path, &[255]).unwrap();
     assert!(read(&path).is_err());
+}
+
+#[test]
+fn accepts_only_sync_source_extensions() {
+    for name in ["main.lua", "module.Luau", "script.TXT"] {
+        assert!(supported_source(Path::new(name)));
+    }
+    for name in ["source", "main.lua.exe", "script.txt.bak"] {
+        assert!(!supported_source(Path::new(name)));
+    }
 }
 
 #[test]

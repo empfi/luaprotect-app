@@ -45,9 +45,20 @@ pub fn cleanup() {
     }
 }
 
-fn get(url: &str) -> Result<ureq::Response, String> {
-    ureq::get(url)
-        .set("User-Agent", "LuaProtect-Desktop")
+// Use the system TLS stack on Windows and macOS. Linux keeps rustls so
+// the standalone download does not require a particular OpenSSL version.
+fn update_agent() -> Result<ureq::Agent, String> {
+    let builder = ureq::AgentBuilder::new().user_agent("LuaProtect-Desktop");
+    #[cfg(any(windows, target_os = "macos"))]
+    let builder = {
+        let tls = ureq::native_tls::TlsConnector::new().map_err(|e| e.to_string())?;
+        builder.tls_connector(std::sync::Arc::new(tls))
+    };
+    Ok(builder.build())
+}
+
+fn get(agent: &ureq::Agent, url: &str) -> Result<ureq::Response, String> {
+    agent.get(url)
         .set("Accept", "application/vnd.github+json")
         .timeout(std::time::Duration::from_secs(60))
         .call()
@@ -74,8 +85,8 @@ impl UpdateCheck {
     }
 
     fn fetch(&mut self, url: &str) -> Result<Option<String>, String> {
-        let mut request = ureq::get(url)
-            .set("User-Agent", "LuaProtect-Desktop")
+        let agent = update_agent()?;
+        let mut request = agent.get(url)
             .set("Accept", "application/vnd.github+json")
             .timeout(Duration::from_secs(15));
         if let Some(tag) = &self.etag {
@@ -88,7 +99,7 @@ impl UpdateCheck {
         let etag = response.header("ETag").map(str::to_owned);
         let release = response.into_json().map_err(|e| e.to_string())?;
         // Never cache a failed staging attempt: a 304 would prevent retrying it.
-        let result = stage(release)?;
+        let result = stage(&agent, release)?;
         self.etag = etag;
         Ok(result)
     }
@@ -99,7 +110,7 @@ impl UpdateCheck {
     }
 }
 
-fn stage(release: serde_json::Value) -> Result<Option<String>, String> {
+fn stage(agent: &ureq::Agent, release: serde_json::Value) -> Result<Option<String>, String> {
     let tag = release["tag_name"].as_str().ok_or("no tag")?;
     let version = tag.trim_start_matches('v').to_string();
     if !is_newer(&version, VERSION) {
@@ -108,10 +119,10 @@ fn stage(release: serde_json::Value) -> Result<Option<String>, String> {
     let bin_url = asset_url(&release, ASSET).ok_or("no asset for this platform")?;
     let sum_url = asset_url(&release, &format!("{ASSET}.sha256")).ok_or("no checksum")?;
 
-    let sum = get(&sum_url)?.into_string().map_err(|e| e.to_string())?;
+    let sum = get(agent, &sum_url)?.into_string().map_err(|e| e.to_string())?;
     let want = sum.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
     let mut bytes = Vec::new();
-    get(&bin_url)?.into_reader().take(MAX_BYTES).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    get(agent, &bin_url)?.into_reader().take(MAX_BYTES).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
     let got = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
     if want.len() != 64 || got != want {
         return Err("checksum mismatch".into());
@@ -149,6 +160,20 @@ pub fn apply() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires access to the public GitHub release"]
+    fn live_update_transport() {
+        let agent = update_agent().unwrap();
+        let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
+        let release: serde_json::Value = get(&agent, &url).unwrap().into_json().unwrap();
+        let url = asset_url(&release, ASSET).unwrap();
+        let checksum = asset_url(&release, &format!("{ASSET}.sha256")).unwrap();
+        let sum = get(&agent, &checksum).unwrap().into_string().unwrap();
+        let mut bytes = Vec::new();
+        get(&agent, &url).unwrap().into_reader().take(MAX_BYTES).read_to_end(&mut bytes).unwrap();
+        assert_eq!(format!("{:x}", Sha256::digest(bytes)), sum.split_whitespace().next().unwrap());
+    }
 
     #[test]
     fn background_schedule_recovers_after_errors() {

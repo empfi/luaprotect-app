@@ -1,3 +1,3 @@
-Connect Lua and Luau files to existing scripts with Local Sync.
-The app checks for updates every five minutes in the background.
-Read release highlights here after each update, even offline.
+Smaller desktop downloads, with less space used by the app on Windows.
+Local Sync now works with the editor open and supports .lua, .luau and .txt files.
+Restarting the app reopens your last dashboard page.

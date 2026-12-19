@@ -60,6 +60,14 @@ fn open_external(url: &str) {
     }
 }
 
+#[cfg(windows)]
+fn window_icon() -> Option<Icon> {
+    use tao::platform::windows::IconExtWindows;
+    // winresource embeds the multi-size application icon at ordinal 1.
+    Icon::from_resource(1, None).ok()
+}
+
+#[cfg(not(windows))]
 fn window_icon() -> Option<Icon> {
     let mut reader = png::Decoder::new(include_bytes!("../assets/icon.png").as_slice())
         .read_info()
@@ -538,6 +546,12 @@ mod tests {
         assert!(get(port, "/cb?code=abc&state=wrong").starts_with("HTTP/1.1 404"));
         assert!(get(port, "/favicon.ico").starts_with("HTTP/1.1 404"));
         assert!(get(port, &format!("/cb?code=abc&state={state}")).starts_with("HTTP/1.1 200"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn embedded_window_icon_loads() {
+        assert!(window_icon().is_some());
     }
 
     #[test]
