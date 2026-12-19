@@ -6,7 +6,7 @@ fn route(link: &str) -> Option<&str> {
     let root = path.split('/').next()?;
     if !matches!(
         root,
-        "home" | "services" | "scripts" | "editor" | "settings" | "logs"
+        "home" | "services" | "scripts" | "editor" | "settings" | "logs" | "hub"
     ) || path.len() > 512
         || path.split('/').any(|part| {
             part.is_empty()
@@ -18,6 +18,38 @@ fn route(link: &str) -> Option<&str> {
         return None;
     }
     Some(path)
+}
+
+// In-app updates replace the executable without running the installer.
+// Only repair installed copies, never a portable build or a dev checkout.
+#[cfg(windows)]
+pub fn register_installed_protocol() -> std::io::Result<()> {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    let exe = std::env::current_exe()?;
+    if !exe.with_file_name("unins000.exe").is_file() {
+        return Ok(());
+    }
+    let Some(exe) = exe.to_str() else {
+        return Ok(());
+    };
+    let (scheme, _) =
+        RegKey::predef(HKEY_CURRENT_USER).create_subkey(r"Software\Classes\luaprotect")?;
+    let (command, _) = scheme.create_subkey(r"shell\open\command")?;
+    let expected = format!(r#""{exe}" "%1""#);
+    if let Ok(existing) = command.get_value::<String, _>("") {
+        if existing.is_empty() {
+            command.set_value("", &expected)?;
+        } else if !existing.eq_ignore_ascii_case(&expected) {
+            return Ok(());
+        }
+    } else {
+        command.set_value("", &expected)?;
+    }
+    if scheme.get_value::<String, _>("URL Protocol").is_err() {
+        scheme.set_value("", &"URL:LuaProtect")?;
+        scheme.set_value("URL Protocol", &"")?;
+    }
+    Ok(())
 }
 
 const SOCKET: &str = "dev.luaprotect.desktop.links.v1";
@@ -65,7 +97,10 @@ fn routes() {
         route("luaprotect://services/my-id/editor/demo"),
         Some("services/my-id/editor/demo")
     );
+    assert_eq!(route("luaprotect://hub/scripts"), Some("hub/scripts"));
     for bad in [
+        "luaprotect://hub/scripts?redirect=evil",
+        "luaprotect://hub/../login",
         "https://home",
         "luaprotect://services/../login",
         "luaprotect://scripts/%2f",

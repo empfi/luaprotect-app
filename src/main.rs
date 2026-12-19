@@ -240,6 +240,8 @@ fn main() -> wry::Result<()> {
     let event_loop = EventLoopBuilder::<String>::with_user_event().build();
     let proxy = event_loop.create_proxy();
     links::listen(proxy.clone());
+    #[cfg(windows)]
+    let _ = links::register_installed_protocol();
     let (sync_tx, sync_rx) = sync::worker(proxy.clone());
     let popup_proxy = proxy.clone();
 
