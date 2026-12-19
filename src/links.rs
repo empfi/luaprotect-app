@@ -32,6 +32,7 @@ pub fn register_installed_protocol() -> std::io::Result<()> {
     let Some(exe) = exe.to_str() else {
         return Ok(());
     };
+    super::protect::register(exe)?;
     let (scheme, _) =
         RegKey::predef(HKEY_CURRENT_USER).create_subkey(r"Software\Classes\luaprotect")?;
     let (command, _) = scheme.create_subkey(r"shell\open\command")?;

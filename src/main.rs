@@ -8,6 +8,8 @@ use tao::{
 };
 mod update;
 mod links;
+#[cfg(windows)]
+mod protect;
 mod sync;
 use std::path::PathBuf;
 use wry::{NewWindowResponse, WebViewBuilder};
@@ -259,6 +261,8 @@ fn main() -> wry::Result<()> {
 
     let event_loop = EventLoopBuilder::<String>::with_user_event().build();
     let proxy = event_loop.create_proxy();
+    #[cfg(windows)]
+    let Some(protect_files) = protect::start(proxy.clone()) else { return Ok(()) };
     links::listen(proxy.clone());
     #[cfg(windows)]
     let _ = links::register_installed_protocol();
@@ -329,6 +333,8 @@ fn main() -> wry::Result<()> {
     let page_js = PAGE_JS.replace("__LP_MAC__", flag(mac)).replace("__LP_VER__", env!("CARGO_PKG_VERSION"));
     let init = if split { page_js } else { bar_js.clone() };
     let init = format!("{init}\n;if(window===top && location.origin==='{}') window.__lpLocalSync=1;", DEFAULT_URL);
+    #[cfg(windows)]
+    let init = format!("{init}\n;if(window.__lpLocalSync) window.__lpExplorer=1;");
     let home = url.clone();
 
     let bar_proxy = proxy.clone();
@@ -428,6 +434,18 @@ fn main() -> wry::Result<()> {
                 for url in urls { links::open(url.as_str(), &window, &webview); }
             }
             Event::UserEvent(cmd) => match cmd.as_str() {
+                #[cfg(windows)]
+                "protect-arrived" => {
+                    window.set_minimized(false);
+                    window.set_focus();
+                    let _ = webview.evaluate_script("window.__lpRequestProtect?.()");
+                }
+                #[cfg(windows)]
+                "protect-ready" => {
+                    if let Ok(path) = protect_files.try_recv() {
+                        protect::deliver(&path, &webview);
+                    }
+                }
                 "sync-focus" => {
                     let now = std::time::Instant::now();
                     if now >= next_sync_focus {

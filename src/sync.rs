@@ -47,7 +47,7 @@ fn stamp(path: &Path) -> Result<String> {
     ))
 }
 
-fn read(path: &Path) -> Result<String> {
+pub(super) fn read(path: &Path) -> Result<String> {
     let before = stamp(path)?;
     let mut text = String::new();
     fs::File::open(path)

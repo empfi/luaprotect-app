@@ -37,6 +37,15 @@ Root: HKCU; Subkey: "Software\Classes\luaprotect"; ValueType: string; ValueData:
 Root: HKCU; Subkey: "Software\Classes\luaprotect"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKCU; Subkey: "Software\Classes\luaprotect\shell\open\command"; ValueType: string; ValueData: """{app}\LuaProtect.exe"" ""%1"""
 
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.lua\shell\LuaProtect"; ValueType: string; ValueName: ""; ValueData: "Protect with LuaProtect"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.lua\shell\LuaProtect"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\LuaProtect.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.lua\shell\LuaProtect"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Single"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.lua\shell\LuaProtect\command"; ValueType: string; ValueName: ""; ValueData: """{app}\LuaProtect.exe"" --protect ""%1"""
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.luau\shell\LuaProtect"; ValueType: string; ValueName: ""; ValueData: "Protect with LuaProtect"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.luau\shell\LuaProtect"; ValueType: string; ValueName: "Icon"; ValueData: """{app}\LuaProtect.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.luau\shell\LuaProtect"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Single"
+Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.luau\shell\LuaProtect\command"; ValueType: string; ValueName: ""; ValueData: """{app}\LuaProtect.exe"" --protect ""%1"""
+
 [Icons]
 Name: "{autoprograms}\LuaProtect"; AppUserModelID: "dev.luaprotect.desktop"; Filename: "{app}\LuaProtect.exe"
 Name: "{autodesktop}\LuaProtect"; Filename: "{app}\LuaProtect.exe"; Tasks: desktopicon
