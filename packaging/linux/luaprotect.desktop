@@ -2,7 +2,8 @@
 Type=Application
 Name=LuaProtect
 Comment=The LuaProtect dashboard as a desktop app
-Exec=LuaProtect
+Exec=LuaProtect %u
+MimeType=x-scheme-handler/luaprotect;
 Icon=luaprotect
 Categories=Development;Utility;
 Terminal=false

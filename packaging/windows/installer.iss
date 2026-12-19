@@ -32,8 +32,13 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 [Files]
 Source: "..\..\{#Bin}"; DestDir: "{app}"; DestName: "LuaProtect.exe"; Flags: ignoreversion
 
+[Registry]
+Root: HKCU; Subkey: "Software\Classes\luaprotect"; ValueType: string; ValueData: "URL:LuaProtect"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\luaprotect"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\luaprotect\shell\open\command"; ValueType: string; ValueData: """{app}\LuaProtect.exe"" ""%1"""
+
 [Icons]
-Name: "{autoprograms}\LuaProtect"; Filename: "{app}\LuaProtect.exe"
+Name: "{autoprograms}\LuaProtect"; AppUserModelID: "dev.luaprotect.desktop"; Filename: "{app}\LuaProtect.exe"
 Name: "{autodesktop}\LuaProtect"; Filename: "{app}\LuaProtect.exe"; Tasks: desktopicon
 
 [Run]

@@ -7,6 +7,7 @@ use tao::{
     window::{Fullscreen, Icon, ResizeDirection, Window, WindowBuilder},
 };
 mod update;
+mod links;
 use std::path::PathBuf;
 use wry::{NewWindowResponse, WebViewBuilder};
 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -220,11 +221,16 @@ fn direction(s: &str) -> Option<ResizeDirection> {
 }
 
 fn main() -> wry::Result<()> {
+    if let Some(link) = std::env::args().nth(1).filter(|s| s.starts_with("luaprotect://")) {
+        links::forward(&link);
+        return Ok(());
+    }
     let url = DEFAULT_URL.to_string();
     let dashboard = host_of(&url).map(|(_, h)| h).unwrap_or_else(|| DASHBOARD_HOST.to_string());
 
     let event_loop = EventLoopBuilder::<String>::with_user_event().build();
     let proxy = event_loop.create_proxy();
+    links::listen(proxy.clone());
     let popup_proxy = proxy.clone();
 
     update::cleanup();
@@ -358,7 +364,25 @@ fn main() -> wry::Result<()> {
                 let _ = bar_view.set_bounds(if overlay { full(&window) } else { bar_r });
                 let _ = webview.set_bounds(page_r);
             }
+            Event::Opened { urls } => {
+                for url in urls { links::open(url.as_str(), &window, &webview); }
+            }
             Event::UserEvent(cmd) => match cmd.as_str() {
+                link if link.starts_with("luaprotect://") => links::open(link, &window, &webview),
+                "build-ok" | "build-error" | "inbox-new" | "support-reply" => {
+                    let body = match cmd.as_str() {
+                        "build-ok" => "Script build completed.",
+                        "inbox-new" => "New message in your inbox.",
+                        "support-reply" => "Support replied to your ticket.",
+                        _ => "Script build failed. Open LuaProtect for details.",
+                    };
+                    std::thread::spawn(move || {
+                        let mut toast = notify_rust::Notification::new();
+                        #[cfg(windows)]
+                        toast.app_id("dev.luaprotect.desktop");
+                        let _ = toast.summary("LuaProtect").body(body).show();
+                    });
+                }
                 "back" => { let _ = webview.evaluate_script("history.back()"); }
                 "forward" => { let _ = webview.evaluate_script("history.forward()"); }
                 "reload" => { let _ = webview.evaluate_script("location.reload()"); }
