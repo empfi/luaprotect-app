@@ -182,6 +182,12 @@ fn handle(req: &Value, monitor: &mut Monitor, proxy: &EventLoopProxy<String>) ->
             return Err("Choose a .lua, .luau or .txt file");
         }
         read(&path)?;
+        // Links to scripts the dashboard no longer lists (deleted, moved or not eligible) are stale:
+        // drop them so they cannot block this file.
+        if let Some(known) = req["known"].as_array() {
+            let known: Vec<&str> = known.iter().filter_map(|v| v.as_str()).collect();
+            links.retain(|other, l| other == id || l.path != path || known.contains(&other.as_str()));
+        }
         if links.iter().any(|(other, l)| other != id && l.path == path) {
             return Err("File already connected");
         }
