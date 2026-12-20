@@ -1,3 +1,3 @@
-Smaller desktop downloads, with less space used by the app on Windows.
-Local Sync now works with the editor open and supports .lua, .luau and .txt files.
-Restarting the app reopens your last dashboard page.
+Click a notification to open its script, ticket, inbox or Local Sync.
+See live sync indicators in the editor and build progress on the Windows taskbar.
+LuaProtect reduces WebView memory use when minimized on Windows.

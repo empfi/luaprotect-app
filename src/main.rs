@@ -10,6 +10,8 @@ mod update;
 mod links;
 #[cfg(windows)]
 mod protect;
+#[cfg(windows)]
+mod windows_ui;
 mod sync;
 use std::path::PathBuf;
 use wry::{NewWindowResponse, WebViewBuilder};
@@ -231,6 +233,20 @@ fn direction(s: &str) -> Option<ResizeDirection> {
     })
 }
 
+fn valid_action_key(key: &str) -> bool {
+    key.len() == 36 && key.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-')
+}
+
+fn toast_event(cmd: &str) -> Option<(&str, Option<&str>)> {
+    let (kind, key) = match cmd.split_once(':') {
+        Some((kind, key)) if valid_action_key(key) => (kind, Some(key)),
+        Some(_) => return None,
+        None => (cmd, None),
+    };
+    matches!(kind, "build-ok" | "build-error" | "inbox-new" | "support-reply" | "sync-alert")
+        .then_some((kind, key))
+}
+
 fn notification(event: &str) -> notify_rust::Notification {
     let (title, message) = match event {
         "build-ok" => ("Script build complete", "Your protected script is ready."),
@@ -249,6 +265,21 @@ fn notification(event: &str) -> notify_rust::Notification {
     #[cfg(not(windows))]
     toast.body(message);
     toast
+}
+
+fn desktop_webview() -> WebViewBuilder<'static> {
+    let builder = WebViewBuilder::new();
+    #[cfg(windows)]
+    {
+        use wry::WebViewBuilderExtWindows;
+        builder.with_default_context_menus(false)
+    }
+    #[cfg(not(windows))]
+    {
+        builder.with_initialization_script(
+            "window.addEventListener('contextmenu', event => event.preventDefault());",
+        )
+    }
 }
 
 fn main() -> wry::Result<()> {
@@ -332,7 +363,7 @@ fn main() -> wry::Result<()> {
         .replace("__LP_NOTES__", &serde_json::json!(notes).to_string());
     let page_js = PAGE_JS.replace("__LP_MAC__", flag(mac)).replace("__LP_VER__", env!("CARGO_PKG_VERSION"));
     let init = if split { page_js } else { bar_js.clone() };
-    let init = format!("{init}\n;if(window===top && location.origin==='{}') window.__lpLocalSync=1;", DEFAULT_URL);
+    let init = format!("{init}\n;if(window===top && location.origin==='{}') window.__lpLocalSync=window.__lpDesktopActions=1;", DEFAULT_URL);
     #[cfg(windows)]
     let init = format!("{init}\n;if(window.__lpLocalSync) window.__lpExplorer=1;");
     let home = url.clone();
@@ -343,7 +374,7 @@ fn main() -> wry::Result<()> {
     let popup_host = dashboard.clone();
     let ipc_host = dashboard.clone();
     let loop_host = dashboard.clone();
-    let builder = WebViewBuilder::new()
+    let builder = desktop_webview()
         .with_url(&url)
         .with_initialization_script(&init)
         .with_back_forward_navigation_gestures(true)
@@ -384,7 +415,7 @@ fn main() -> wry::Result<()> {
     let (webview, bar_view) = {
         let (bar_r, page_r) = layout(&window);
         let page = builder.with_bounds(page_r).build_as_child(&window)?;
-        let bar = WebViewBuilder::new()
+        let bar = desktop_webview()
             .with_html("<!doctype html><html><head><meta charset=utf-8></head><body></body></html>")
             .with_initialization_script(&bar_js)
             .with_bounds(bar_r)
@@ -415,11 +446,18 @@ fn main() -> wry::Result<()> {
     let login_gen = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
     let login_proxy = event_loop.create_proxy();
     let mut pending: Option<PendingLogin> = None;
+    #[cfg(windows)]
+    let mut desktop = windows_ui::Desktop::default();
+    // A platform notification may never send a dismissal. Bound the number
+    // of live response waiters even on notification servers without timeouts.
+    let toast_waiters = std::sync::Arc::new(());
     let mut next_sync_focus = std::time::Instant::now();
 
     event_loop.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
         match event {
+            #[cfg(windows)]
+            Event::MainEventsCleared => desktop.visibility(window.is_minimized(), &webview, &bar_view),
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 save_state(&window);
                 *flow = ControlFlow::Exit;
@@ -474,10 +512,45 @@ fn main() -> wry::Result<()> {
                     }
                 }
                 link if link.starts_with("luaprotect://") => links::open(link, &window, &webview),
-                "build-ok" | "build-error" | "inbox-new" | "support-reply" | "sync-alert" => {
+                #[cfg(windows)]
+                action if action.starts_with("taskbar:") => desktop.progress(&window, &action[8..]),
+                action if action.starts_with("toast-open:") => {
+                    let key = &action[11..];
+                    if valid_action_key(key) {
+                        window.set_minimized(false);
+                        window.set_focus();
+                        let _ = webview.evaluate_script(&format!(
+                            "if(location.origin==='{}') window.__lpOpenNotification?.('{}')", DEFAULT_URL, key));
+                    }
+                }
+                event if toast_event(event).is_some() => {
+                    let proxy = check_proxy.clone();
+                    let waiter = (std::sync::Arc::strong_count(&toast_waiters) <= 16)
+                        .then(|| toast_waiters.clone());
                     std::thread::spawn(move || {
-                        if let Err(error) = notification(&cmd).show() {
-                            eprintln!("Could not show desktop notification: {error}");
+                        let Some((kind, key)) = toast_event(&cmd) else { return };
+                        let key = key.filter(|_| waiter.is_some());
+                        let mut toast = notification(kind);
+                        if key.is_some() {
+                            #[cfg(target_os = "linux")]
+                            toast.action("default", "Open");
+                            #[cfg(not(target_os = "linux"))]
+                            toast.action("open", match kind {
+                                "inbox-new" => "Open inbox",
+                                "support-reply" => "Open ticket",
+                                "sync-alert" => "Open Local Sync",
+                                _ => "Open script",
+                            });
+                        }
+                        if let Ok(handle) = toast.show() {
+                            if let Some(key) = key {
+                                let _ = handle.wait_for_response(|response: &notify_rust::NotificationResponse| {
+                                    use notify_rust::NotificationResponse::{Default, Action};
+                                    if matches!(response, Default | Action(_)) {
+                                        let _ = proxy.send_event(format!("toast-open:{key}"));
+                                    }
+                                });
+                            }
                         }
                     });
                 }
@@ -573,6 +646,17 @@ mod tests {
         let mut out = String::new();
         s.read_to_string(&mut out).unwrap();
         out
+    }
+
+    #[test]
+    fn only_known_events_and_opaque_notification_keys() {
+        let key = "550e8400-e29b-41d4-a716-446655440000";
+        let cmd = format!("build-ok:{key}");
+        assert_eq!(toast_event(&cmd), Some(("build-ok", Some(key))));
+        assert_eq!(toast_event("support-reply"), Some(("support-reply", None)));
+        assert!(toast_event("build-error:javascript:alert(1)").is_none());
+        assert!(toast_event("unknown").is_none());
+        assert!(!valid_action_key("';alert(1);//"));
     }
 
     #[test]

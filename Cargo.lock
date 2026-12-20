@@ -1632,6 +1632,7 @@ dependencies = [
  "tao",
  "tempfile",
  "ureq",
+ "windows",
  "winreg",
  "winresource",
  "wry",
