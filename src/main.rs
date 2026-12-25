@@ -137,7 +137,7 @@ fn layout(window: &Window) -> (Rect, Rect) {
     (bar, page)
 }
 
-/// Discord and Google sign-in run in the normal browser and return through a one-time code on a loopback port.
+/// Browser, Discord and Google sign-in run in the normal browser and return through a one-time code on a loopback port.
 fn b64url(bytes: &[u8]) -> String {
     use base64::Engine;
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
@@ -204,8 +204,11 @@ fn start_desktop_login(
         }
     });
 
-    let provider = if provider == "google" { "google" } else { "discord" };
-    let url = format!("https://{host}/desktop-login?port={port}&state={state}&challenge={challenge}&provider={provider}");
+    let mut url = format!("https://{host}/desktop-login?port={port}&state={state}&challenge={challenge}");
+    // Without a provider the page uses the browser's LuaProtect session, or its normal login page.
+    if matches!(provider, "google" | "discord") {
+        url.push_str(&format!("&provider={provider}"));
+    }
     Some((PendingLogin { verifier }, url))
 }
 
@@ -363,7 +366,7 @@ fn main() -> wry::Result<()> {
         .replace("__LP_NOTES__", &serde_json::json!(notes).to_string());
     let page_js = PAGE_JS.replace("__LP_MAC__", flag(mac)).replace("__LP_VER__", env!("CARGO_PKG_VERSION"));
     let init = if split { page_js } else { bar_js.clone() };
-    let init = format!("{init}\n;if(window===top && location.origin==='{}') window.__lpLocalSync=window.__lpDesktopActions=1;", DEFAULT_URL);
+    let init = format!("{init}\n;if(window===top && location.origin==='{}') window.__lpLocalSync=window.__lpDesktopActions=window.__lpBrowserLogin=1;", DEFAULT_URL);
     #[cfg(windows)]
     let init = format!("{init}\n;if(window.__lpLocalSync) window.__lpExplorer=1;");
     let home = url.clone();
@@ -678,6 +681,9 @@ mod tests {
         let gen = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
         let (login, url) = start_desktop_login("dashboard.luaprotect.dev", "discord", el.create_proxy(), gen).unwrap();
         assert!(login.verifier.len() >= 43);
+        assert!(url.ends_with("&provider=discord"));
+        let (_, plain) = start_desktop_login("dashboard.luaprotect.dev", "browser", el.create_proxy(), Default::default()).unwrap();
+        assert!(!plain.contains("provider="));
         let q = url.split_once('?').unwrap().1;
         let val = |k: &str| q.split('&').find_map(|p| p.strip_prefix(&format!("{k}="))).unwrap().to_string();
         let (port, state) = (val("port").parse::<u16>().unwrap(), val("state"));

@@ -42,7 +42,7 @@ and [tao](https://github.com/tauri-apps/tao), so it stays tiny and starts instan
 - Frameless window with a custom topbar (native traffic lights on macOS)
 - Remembers window size and position
 - Keyboard shortcuts
-- Discord and Google sign-in through your normal browser, so your existing sessions just work
+- Sign-in through your normal browser, so your existing LuaProtect, Discord and Google sessions just work
 - The dashboard knows it runs in the app and shows the app version in the account menu
 
 | Shortcut | Action |
@@ -77,7 +77,8 @@ in your normal browser. The one exception is Cloudflare's Turnstile widget, whic
 
 ## Signing in
 
-Email and password sign-in happens inside the app. For **Discord and Google** the app opens your browser:
+Email and password sign-in happens inside the app. **Continue with your browser**, Discord and Google open
+your browser. The first uses the LuaProtect session you already have there:
 
 1. The app opens `dashboard.luaprotect.dev/desktop-login` with a one-time challenge.
 2. You sign in (if needed) and confirm. The page hands a single-use code, valid for 60 seconds, to the
